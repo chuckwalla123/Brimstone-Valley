@@ -1,0 +1,850 @@
+{
+  "options": {
+    "games": 10,
+    "seed": 20261107,
+    "maxRounds": 60,
+    "out": "medium-results.json"
+  },
+  "mediumSide": "player2",
+  "easyPlusSide": "player1",
+  "summary": {
+    "games": 10,
+    "mediumWins": 10,
+    "easyPlusWins": 0,
+    "draws": 0,
+    "unfinished": 0,
+    "averageRounds": 6.8
+  },
+  "games": [
+    {
+      "seed": 20261107,
+      "outcome": "medium",
+      "rounds": 8,
+      "moves": 28,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "nymphID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "titanID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "vampireID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "princeID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "arcaneMageID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "clericID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "enchantressID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "fallenAngelID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "warriorID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "angelID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "apothecaryID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "reaperID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "bountyHunterID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "berserkerID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261108,
+      "outcome": "medium",
+      "rounds": 6,
+      "moves": 20,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "bileCreatureID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "alchemistID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "riderID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "poisonMageID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "pyroID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "nymphID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "archerID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "trollID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "summonerID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "titanID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "witchDoctorID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "enchantressID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "bloodGolemID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "specterID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261109,
+      "outcome": "medium",
+      "rounds": 22,
+      "moves": 84,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "rockGolemID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "nymphID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "fireMageID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "jesterID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "archerID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "clericID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "queenID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "waterGolemID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "fireGolemID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "vampireID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "monkID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "riderID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "bountyHunterID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "specterID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261110,
+      "outcome": "medium",
+      "rounds": 5,
+      "moves": 16,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "thiefID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "tinkererID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "nymphID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "demonID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "darkMageID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "elderID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "rogueID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "trollID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "fallenAngelID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "lancerID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "huntressID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "vampireID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "berserkerID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "druidID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261111,
+      "outcome": "medium",
+      "rounds": 3,
+      "moves": 8,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "dragonID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "darkKnightID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "poisonMageID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "demonID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "innKeeperID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "elderID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "pyroID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "fallenAngelID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "summonerID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "gryphonID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "witchDoctorID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "jesterID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "bloodGolemID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "ninjaID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261112,
+      "outcome": "medium",
+      "rounds": 6,
+      "moves": 20,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "kingID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "blacksmithID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "apothecaryID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "bountyHunterID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "assassinID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "queenID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "elementalistID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "princeID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "darkKnightID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "titanID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "reaperID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "pyroID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "specterID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "drunkardID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261113,
+      "outcome": "medium",
+      "rounds": 5,
+      "moves": 16,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "dragonID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "summonerID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "arcaneMageID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "clericID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "iceMageID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "innKeeperID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "queenID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "trollID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "zombieID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "fallenAngelID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "jesterID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "vampireID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "bloodGolemID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "huntressID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261114,
+      "outcome": "medium",
+      "rounds": 4,
+      "moves": 12,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "elderID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "innKeeperID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "pyroID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "poisonMageID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "iceMageID",
+            "slotType": "main",
+            "slotIndex": 2
+          },
+          {
+            "hero": "dragonlingID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "geishaID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "trollID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "tinkererID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "warriorID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "ninjaID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "jesterID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "witchDoctorID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "drunkardID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261115,
+      "outcome": "medium",
+      "rounds": 4,
+      "moves": 12,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "arcaneMageID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "summonerID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "huntressID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "thiefID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "bileCreatureID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "apothecaryID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "berserkerID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "trollID",
+            "slotType": "main",
+            "slotIndex": 3
+          },
+          {
+            "hero": "tinkererID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "warriorID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "riderID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "reaperID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "nephilimID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "jesterID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "seed": 20261116,
+      "outcome": "medium",
+      "rounds": 5,
+      "moves": 16,
+      "forcedSkips": 0,
+      "picks": {
+        "medium": [
+          {
+            "hero": "angelID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "battleMageID",
+            "slotType": "main",
+            "slotIndex": 5
+          },
+          {
+            "hero": "warriorID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "prisonerID",
+            "slotType": "main",
+            "slotIndex": 8
+          },
+          {
+            "hero": "vampireID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "iceMageID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          },
+          {
+            "hero": "archerID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          }
+        ],
+        "easyPlus": [
+          {
+            "hero": "knightID",
+            "slotType": "main",
+            "slotIndex": 4
+          },
+          {
+            "hero": "fireGolemID",
+            "slotType": "main",
+            "slotIndex": 1
+          },
+          {
+            "hero": "paladinID",
+            "slotType": "main",
+            "slotIndex": 7
+          },
+          {
+            "hero": "enchantressID",
+            "slotType": "main",
+            "slotIndex": 0
+          },
+          {
+            "hero": "druidID",
+            "slotType": "main",
+            "slotIndex": 6
+          },
+          {
+            "hero": "jesterID",
+            "slotType": "reserve",
+            "slotIndex": 1
+          },
+          {
+            "hero": "tetheredSpiritID",
+            "slotType": "reserve",
+            "slotIndex": 0
+          }
+        ]
+      }
+    }
+  ]
+}

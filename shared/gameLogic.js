@@ -291,6 +291,50 @@ export function findTileInBoards(token, p1Board, p2Board, p3Board, p1Reserve, p2
   return search(p1Board, 'p1Board') || search(p2Board, 'p2Board') || search(p3Board, 'p3Board') || null;
 }
 
+export function applyVoidShieldReduction(tile, damage, options = {}) {
+  const raw = Math.max(0, Number(damage || 0));
+  const multiplier = Number((tile && tile.hero && tile.hero._towerIncomingDamageMultiplier) || 1);
+  const scaled = raw > 0 && Number.isFinite(multiplier) && multiplier > 0 ? Math.max(0, Math.round(raw * multiplier)) : raw;
+  const effects = tile && Array.isArray(tile.effects) ? tile.effects : [];
+  const passives = tile && Array.isArray(tile._passives) ? tile._passives : (tile && tile.hero && Array.isArray(tile.hero.passives) ? tile.hero.passives : []);
+  const shield = options.skipVoidShield ? 0 : Math.max(0, Number((tile && tile.hero && tile.hero._towerVoidShield) || 0)) + effects.filter(e => e && e.name === 'Void Shield').length;
+  const reduced = shield > 0 && scaled > 0 ? Math.max(0, scaled - shield) : scaled;
+  const bonus = raw > 0 && !options.skipIncomingBonus ? [...effects, ...passives].reduce((sum, effect) => {
+    if (!effect) return sum;
+    const value = Number(effect.increaseIncomingDamageAfterCalculation ?? effect.incomingDamageFlatAfterCalculation ?? 0);
+    return sum + (value > 0 ? value : 0);
+  }, 0) : 0;
+  const amplified = Math.max(0, reduced + bonus);
+  return {
+    damage: amplified,
+    reducedBy: Math.max(0, raw - reduced),
+    percentReducedBy: Math.max(0, raw - scaled),
+    voidShieldReducedBy: Math.max(0, scaled - reduced),
+    increasedBy: Math.max(0, amplified - reduced)
+  };
+}
+
+export function splitSoulLinkDamage(targetRef, damage, boards = {}) {
+  const tile = targetRef && targetRef.tile;
+  const board = targetRef && boards[targetRef.boardName];
+  if (!tile || !tile.hero || tile._dead || (typeof tile.currentHealth === 'number' && tile.currentHealth <= 0) || !Array.isArray(board) || damage <= 0) return { damage };
+  const effects = Array.isArray(tile.effects) ? tile.effects : [];
+  for (const effect of effects) {
+    if (!effect || effect.name !== 'Soul Link' || effect.appliedByBoardName !== targetRef.boardName) continue;
+    const index = board.findIndex((candidate, i) => {
+      if (i === targetRef.index || !candidate || !candidate.hero || candidate._dead ||
+          (typeof candidate.currentHealth === 'number' && candidate.currentHealth <= 0)) return false;
+      if (effect.appliedByHeroInstanceId) return candidate.hero._instanceId === effect.appliedByHeroInstanceId;
+      return effect.appliedByHeroId && candidate.hero.id === effect.appliedByHeroId;
+    });
+    if (index >= 0) {
+      const redirected = Math.ceil(damage / 2);
+      return { damage: damage - redirected, redirect: { boardName: targetRef.boardName, index, tile: board[index], damage: redirected } };
+    }
+  }
+  return { damage };
+}
+
 export function applyPayloadToTarget(payload, targetRef, addLog, boards = {}, onStep = null, applyImmediately = true) {
   if (!targetRef || !targetRef.tile) return;
   const tile = targetRef.tile;
@@ -305,57 +349,7 @@ export function applyPayloadToTarget(payload, targetRef, addLog, boards = {}, on
   if (!payload || !payload.action) return;
   if (payload.action === 'damage') {
     let v = Number(payload.value || 0);    
-    // Soul Link: resolve adjacent Soul Link ally target (split is applied after damage calculation)
     let soulLinkRedirect = null;
-    let soulLinkTargetRef = null;
-    try {
-      if (!shouldBypass) {
-        const { p1Board = [], p2Board = [], p3Board = [] } = boards;
-        const targetBoard = targetRef.boardName && targetRef.boardName.startsWith('p1') ? p1Board : (targetRef.boardName && targetRef.boardName.startsWith('p2') ? p2Board : p3Board);
-        const targetBoardName = targetRef.boardName && targetRef.boardName.startsWith('p1') ? 'p1' : (targetRef.boardName && targetRef.boardName.startsWith('p2') ? 'p2' : 'p3');
-        const targetBoardKey = targetBoardName === 'p1' ? 'p1Board' : (targetBoardName === 'p2' ? 'p2Board' : 'p3Board');
-        const targetIndex = targetRef.index;
-      
-      // Find adjacent allies with Soul Link
-      const adjacentIndices = [];
-      const targetRow = indexToRow(targetIndex, targetBoardKey);
-      const targetCol = ((indexToTileNumber(targetIndex, targetBoardKey) - 1) % 3 + 3) % 3;
-      
-      for (let i = 0; i < targetBoard.length; i++) {
-        if (i === targetIndex) continue;
-        const adjTile = targetBoard[i];
-        if (!adjTile || !adjTile.hero || adjTile._dead) continue;
-        
-        const adjRow = indexToRow(i, targetBoardKey);
-        const adjCol = ((indexToTileNumber(i, targetBoardKey) - 1) % 3 + 3) % 3;
-        const dist = Math.abs(adjRow - targetRow) + Math.abs(adjCol - targetCol);
-        
-        if (dist === 1 && adjTile.effects && Array.isArray(adjTile.effects)) {
-          const hasSoulLink = adjTile.effects.some(e => e && e.name === 'Soul Link');
-          if (hasSoulLink) {
-            adjacentIndices.push(i);
-            break; // Only first Soul Link ally redirects (Soul Link does not stack)
-          }
-        }
-      }
-
-        // Store Soul Link ally if present; split happens after full target damage calculation
-        if (adjacentIndices.length > 0) {
-          const soulLinkIndex = adjacentIndices[0];
-          const soulLinkTile = targetBoard[soulLinkIndex];
-          if (soulLinkTile && soulLinkTile.hero && !soulLinkTile._dead) {
-            soulLinkTargetRef = {
-              boardName: targetBoardKey,
-              index: soulLinkIndex,
-              tile: soulLinkTile,
-              sideName: targetBoardName
-            };
-          }
-        }
-      }
-    } catch (e) {
-      // If Soul Link logic fails, continue with original damage
-    }
     let sourceIgnoresArmor = false;
     try {
       if (payload && payload.source && typeof payload.source === 'string') {
@@ -377,15 +371,21 @@ export function applyPayloadToTarget(payload, targetRef, addLog, boards = {}, on
       const reduced = Math.max(0, Math.round(v - (armor * armorMul)));
       v = reduced;
     }
+    const hasSoulLink = !!splitSoulLinkDamage(targetRef, v, boards).redirect;
     let voidShieldReducedBy = 0;
+    if (hasSoulLink) {
+      const mitigated = applyVoidShieldReduction(tile, v, { skipVoidShield: shouldBypass, skipIncomingBonus: shouldBypass });
+      v = mitigated.damage;
+      voidShieldReducedBy = mitigated.voidShieldReducedBy;
+    }
     try {
-      if (!shouldBypass) {
+      if (!shouldBypass && !hasSoulLink) {
         const vs = (tile && tile.hero && typeof tile.hero._towerVoidShield === 'number') ? Number(tile.hero._towerVoidShield) : 0;
         if (vs > 0) {
           const before = v;
           v = Math.max(0, Number(v || 0) - vs);
           voidShieldReducedBy = Math.max(0, before - v);
-          if (voidShieldReducedBy > 0) {
+          if (voidShieldReducedBy > 0 || hasSoulLink) {
             addLog && addLog(`  > Void Shield reduced damage by ${voidShieldReducedBy} (now ${v})`);
           }
         }
@@ -431,28 +431,14 @@ export function applyPayloadToTarget(payload, targetRef, addLog, boards = {}, on
     
     try { ensureTileHealthInitialized(tile); } catch (e) {}
 
-    // Soul Link split should occur after all damage calculations on the original target
-    try {
-      if (!shouldBypass && soulLinkTargetRef && v > 0) {
-        const redirectDamage = Math.ceil(v / 2);
-        const targetDamage = Math.max(0, v - redirectDamage);
-        v = targetDamage;
-        soulLinkRedirect = {
-          boardName: soulLinkTargetRef.boardName,
-          index: soulLinkTargetRef.index,
-          damage: redirectDamage,
-          rawDamage: redirectDamage
-        };
-
-        if (applyImmediately) {
-          applyHealthDelta(soulLinkTargetRef.tile, -redirectDamage);
-          addLog && addLog(`  > Soul Link: ${soulLinkTargetRef.sideName}Board[${soulLinkTargetRef.index}] absorbed ${redirectDamage} post-calculation damage`);
-        } else {
-          addLog && addLog(`  > Soul Link: ${soulLinkTargetRef.sideName}Board[${soulLinkTargetRef.index}] will absorb ${redirectDamage} post-calculation damage (deferred)`);
-        }
-        addLog && addLog(`  > Soul Link: damage to ${targetRef.boardName}[${targetRef.index}] reduced to ${v}`);
-      }
-    } catch (e) {}
+    const split = splitSoulLinkDamage(targetRef, v, boards);
+    v = split.damage;
+    if (split.redirect) {
+      const { boardName, index, damage, tile: redirectTile } = split.redirect;
+      soulLinkRedirect = { boardName, index, damage, rawDamage: damage };
+      if (applyImmediately) applyHealthDelta(redirectTile, -damage);
+      addLog && addLog(`  > Soul Link: ${boardName}[${index}] shares ${damage} damage`);
+    }
 
     if (applyImmediately) {
       applyHealthDelta(tile, -v);
@@ -554,7 +540,7 @@ export function applyPayloadToTarget(payload, targetRef, addLog, boards = {}, on
       }
       // Preserve rollInfo from payload (for dice-based spells like Wild Punch)
       const result = { type: 'damage', amount: v, reactions: reactions.length > 0 ? reactions : undefined, deferred: !applyImmediately, deltaEnergy: deferredEnergyGain };
-      if (voidShieldReducedBy > 0) {
+      if (voidShieldReducedBy > 0 || hasSoulLink) {
         result.voidShieldApplied = true;
         result.voidShieldReducedBy = voidShieldReducedBy;
       }
@@ -699,11 +685,19 @@ export async function processMove(gameState, action, io = null, options = {}) {
       break;
     case 'draftHero':
       // Handle drafting a hero
-      const { hero, player, tileIndex, tileType, startingRow } = action;
+      const { player, tileIndex, tileType } = action;
+      const selectedHero = (newState.availableHeroes || []).find((candidate) => candidate?.id === action?.hero?.id);
+      if (!selectedHero) break;
+      const hero = deepClone(selectedHero);
       const mainKey = player === 'player1' ? 'p1Main' : (player === 'player2' ? 'p2Main' : 'p3Main');
       const reserveKey = player === 'player1' ? 'p1Reserve' : (player === 'player2' ? 'p2Reserve' : 'p3Reserve');
       const main = newState[mainKey] || [];
       const reserve = newState[reserveKey] || [];
+
+      if (hero.fixedPositional) {
+        const side = player === 'player1' ? 'p1' : (player === 'player2' ? 'p2' : 'p3');
+        hero._startingRow = tileType === 'reserve' ? 'reserve' : indexToRow(tileIndex, side);
+      }
 
       if (tileType === 'main') {
         main[tileIndex] = { ...main[tileIndex], hero };
@@ -721,7 +715,8 @@ export async function processMove(gameState, action, io = null, options = {}) {
       break;
     case 'banHero':
       // Handle banning a hero
-      const { hero: bannedHero } = action;
+      const bannedHero = (newState.availableHeroes || []).find((candidate) => candidate?.id === action?.hero?.id);
+      if (!bannedHero) break;
       newState.availableHeroes = (newState.availableHeroes || []).filter(h => h.name !== bannedHero.name);
       newState.bans = [...(newState.bans || []), bannedHero];
       newState.step = (newState.step || 0) + 1; // Advance after ban
@@ -731,16 +726,20 @@ export async function processMove(gameState, action, io = null, options = {}) {
       break;
     case 'startBattle':
       newState.phase = 'battle';
+      newState.priorityPlayer = newState.priorityPlayer || 'player1';
       break;
     case 'startRound':
       // Execute a battle round
       newState.phase = 'battle';
-      const roundStartPriorityPlayer = action.priorityPlayer || newState.priorityPlayer || 'player1';
+      const roundStartPriorityPlayer = newState.priorityPlayer || 'player1';
       // Initialize roundNumber if it doesn't exist (for backward compatibility)
       if (typeof newState.roundNumber !== 'number') newState.roundNumber = 0;
       // Increment round number at the start of each round
       newState.roundNumber = (newState.roundNumber || 0) + 1;
-      const speedMultiplier = Math.max(1, Number(action.speedMultiplier || 1));
+      const requestedSpeedMultiplier = Number(action.speedMultiplier);
+      const speedMultiplier = Number.isFinite(requestedSpeedMultiplier)
+        ? Math.min(4, Math.max(1, requestedSpeedMultiplier))
+        : 1;
       let actionSeq = 0;
       stepQueue = [];
       try {
@@ -830,8 +829,93 @@ export async function processMove(gameState, action, io = null, options = {}) {
   return newState;
 }
 
-// Placeholder for validation
-export function isValidMove(gameState, action) {
-  // TODO: Add validation logic
-  return true;
+const getDraftActions = (gameMode) => {
+  if (gameMode === 'ffa3') {
+    const actions = ['player1', 'player2', 'player3'].map((player) => ({ type: 'ban', player }));
+    const pattern = ['player1', 'player2', 'player3', 'player3', 'player2', 'player1'];
+    while (actions.filter((entry) => entry.type === 'pick').length < 21) {
+      for (const player of pattern) {
+        if (actions.filter((entry) => entry.type === 'pick').length >= 21) break;
+        actions.push({ type: 'pick', player });
+      }
+    }
+    return actions;
+  }
+
+  const picks = [
+    'player1', 'player2', 'player2', 'player1', 'player1', 'player2', 'player2',
+    'player1', 'player1', 'player2', 'player2', 'player1', 'player1', 'player2'
+  ];
+  return picks.flatMap((player) => {
+    const opponent = player === 'player1' ? 'player2' : 'player1';
+    return [{ type: 'ban', player: opponent }, { type: 'pick', player }];
+  });
+};
+
+const isValidDraftPlayer = (context, player) => (
+  !context?.isMatch || context.player === player
+);
+
+const hasValidHeroOffer = (gameState, hero) => (
+  !!hero?.id && (gameState?.availableHeroes || []).some((candidate) => candidate?.id === hero.id)
+);
+
+const hasCompleteDraft = (gameState) => {
+  const players = gameState?.gameMode === 'ffa3'
+    ? ['player1', 'player2', 'player3']
+    : ['player1', 'player2'];
+  return players.every((player) => {
+    const mainKey = player === 'player1' ? 'p1Main' : (player === 'player2' ? 'p2Main' : 'p3Main');
+    const reserveKey = player === 'player1' ? 'p1Reserve' : (player === 'player2' ? 'p2Reserve' : 'p3Reserve');
+    return [...(gameState?.[mainKey] || []), ...(gameState?.[reserveKey] || [])]
+      .filter((tile) => tile?.hero)
+      .length >= 7;
+  });
+};
+
+export function isValidMove(gameState, action, context = {}) {
+  if (!gameState || !action || typeof action !== 'object' || typeof action.type !== 'string') return false;
+
+  const draftActions = getDraftActions(gameState.gameMode);
+  const expectedDraftAction = draftActions[Number(gameState.step || 0)] || null;
+
+  switch (action.type) {
+    case 'draftHero': {
+      if (gameState.phase !== 'draft' || expectedDraftAction?.type !== 'pick') return false;
+      if (action.player !== expectedDraftAction.player || !isValidDraftPlayer(context, action.player)) return false;
+      if (!hasValidHeroOffer(gameState, action.hero)) return false;
+      const isMain = action.tileType === 'main';
+      const isReserve = action.tileType === 'reserve';
+      if (!isMain && !isReserve) return false;
+      const mainKey = action.player === 'player1' ? 'p1Main' : (action.player === 'player2' ? 'p2Main' : 'p3Main');
+      const reserveKey = action.player === 'player1' ? 'p1Reserve' : (action.player === 'player2' ? 'p2Reserve' : 'p3Reserve');
+      const board = isMain ? gameState[mainKey] : gameState[reserveKey];
+      return Number.isInteger(action.tileIndex)
+        && action.tileIndex >= 0
+        && action.tileIndex < (board || []).length
+        && !board[action.tileIndex]?.hero;
+    }
+    case 'banHero':
+      return gameState.phase === 'draft'
+        && expectedDraftAction?.type === 'ban'
+        && isValidDraftPlayer(context, expectedDraftAction.player)
+        && hasValidHeroOffer(gameState, action.hero);
+    case 'advanceDraft':
+      return !context?.isMatch && gameState.phase === 'draft';
+    case 'startBattle':
+      return gameState.phase === 'draft'
+        && !expectedDraftAction
+        && hasCompleteDraft(gameState);
+    case 'startRound': {
+      if (gameState.movementPhase || !['battle', 'ready'].includes(gameState.phase)) return false;
+      const priorityPlayer = gameState.priorityPlayer === 'player2' || gameState.priorityPlayer === 'p2'
+        ? 'player2'
+        : (gameState.priorityPlayer === 'player3' || gameState.priorityPlayer === 'p3' ? 'player3' : 'player1');
+      return !context?.isMatch || context.player === priorityPlayer;
+    }
+    case 'syncBattleState':
+      return !context?.isMatch;
+    default:
+      return false;
+  }
 }

@@ -162,8 +162,8 @@ files.forEach(f => {
   // Special handling for _2x2_4frames
   let cols, rows;
   if (base.includes('_2x2_4frames')) {
-    frameWidth = 256;
-    frameHeight = 256;
+    frameWidth = size ? Math.round(size.width / 2) : 256;
+    frameHeight = size ? Math.round(size.height / 2) : 256;
     cols = 2;
     rows = 2;
   } else {

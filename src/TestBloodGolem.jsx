@@ -86,7 +86,7 @@ export default function TestBloodGolem() {
         <p>Testing Blood Golem mechanics:</p>
         <ul>
           <li><strong>Blood Drain:</strong> Conditional damage/heal based on caster vs target health</li>
-          <li><strong>Soul Link:</strong> Blood Golem absorbs half damage from adjacent allies</li>
+          <li><strong>Soul Link:</strong> Blood Golem shares damage with the nearest ally it buffs</li>
           <li><strong>Consume Corpse:</strong> Removes dead allies and heals Blood Golem</li>
         </ul>
         <p>Instructions:</p>

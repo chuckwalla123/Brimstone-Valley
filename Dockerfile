@@ -5,12 +5,11 @@ WORKDIR /app
 COPY server/package*.json ./server/
 RUN npm --prefix server install --omit=dev
 
-COPY server/server.js server/bettingMode.js ./server/
-COPY shared/gameLogic.js ./shared/
+COPY server/server.js server/bettingMode.js server/bettingRoundWorker.js server/standardMatchResume.js ./server/
+COPY shared/gameLogic.js shared/battleWire.js ./shared/
 COPY src/battleEngine.js src/targeting.js src/spell.js src/spells.js src/effects.js src/heroes.js ./src/
 COPY src/tower/augments.js ./src/tower/
-COPY src/ai/easyAIPlusAI.js src/ai/easyAI.js src/ai/mediumAI.js src/ai/effectValue.js src/ai/effectEvaluationOverrides.js ./src/ai/
-COPY src/ai/training/easyAIPlusTeacher.js ./src/ai/training/
+COPY src/ai/ ./src/ai/
 
 EXPOSE 3002
 

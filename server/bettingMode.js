@@ -2,13 +2,14 @@ import { makeEmptyMain, makeReserve, deepClone, processMove } from '../shared/ga
 import { HEROES } from '../src/heroes.js';
 import { executeRound } from '../src/battleEngine.js';
 import { makeMovementDecision } from '../src/ai/easyAIPlusAI.js';
+import { Worker } from 'node:worker_threads';
 
 const BETTING_MAX_PLAYERS = 12;
 const BETTING_MIN_PLAYERS = 2;
 const BETTING_STARTING_COINS = 10;
 const CARRY_BET_BONUS = 5;
 const BETTING_TOTAL_ROUNDS = 8;
-const BETTING_BET_MS = 60_000;
+const BETTING_BET_MS = 75_000;
 const BETTING_BATTLE_SPEED_MULTIPLIER = 4;
 const BETTING_BATTLE_VISUAL_TIMEOUT_MS = 15_000;
 const BETTING_PREPARE_BATTLE_MAX_MS = 20_000;
@@ -20,9 +21,11 @@ const BETTING_SIMULATION_TIMEOUT_MS = 120_000;
 const BETTING_SETTLE_WATCHDOG_MS = 210_000;
 const BETTING_STEP_ACK_TIMEOUT_MS = 8_000;
 const BETTING_STEP_ACK_GRACE_MS = 2_500;
-const BETTING_LIVE_STATE_STREAM_MIN_MS = 180;
 const BETTING_MAX_BUFFERED_BATTLE_STEPS = 128;
+const BETTING_ROUND_WORKER_URL = new URL('./bettingRoundWorker.js', import.meta.url);
 const BETTING_SERVER_INSTANCE_ID = process.env.FLY_ALLOC_ID || process.env.HOSTNAME || `pid:${process.pid}`;
+const HERO_BY_ID = new Map(HEROES.map((hero) => [hero.id, hero]));
+const BATTLE_BOARD_KEYS = ['p1Main', 'p2Main', 'p1Reserve', 'p2Reserve'];
 
 function getProcessMemorySnapshot() {
   try {
@@ -60,39 +63,151 @@ function withTimelineMeta(step) {
   return out;
 }
 
+function valuesMatch(left, right) {
+  try {
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch (error) {
+    console.error('[Betting] Could not compare hero field for wire serialization:', error);
+    return false;
+  }
+}
+
+function toBattleWireHero(hero) {
+  if (!hero || typeof hero !== 'object') return null;
+  const baseHero = HERO_BY_ID.get(hero.id);
+  const wireHero = { id: hero.id };
+  Object.entries(hero).forEach(([key, value]) => {
+    if (key === 'id') return;
+    if (!baseHero || !Object.prototype.hasOwnProperty.call(baseHero, key) || !valuesMatch(value, baseHero[key])) {
+      wireHero[key] = toSocketSafe(value);
+    }
+  });
+  return wireHero;
+}
+
+function toBattleWireTile(tile) {
+  if (!tile || typeof tile !== 'object') return null;
+  if (!tile.hero) {
+    return tile._tileState ? { id: tile.id, _tileState: tile._tileState } : null;
+  }
+  return {
+    id: tile.id,
+    hero: toBattleWireHero(tile.hero),
+    currentHealth: tile.currentHealth,
+    currentArmor: tile.currentArmor,
+    currentSpeed: tile.currentSpeed,
+    currentEnergy: tile.currentEnergy,
+    currentSpellPower: tile.currentSpellPower,
+    _castsRemaining: toSocketSafe(tile._castsRemaining),
+    _dead: !!tile._dead,
+    effects: toSocketSafe(tile.effects || [])
+  };
+}
+
+function toBattleWireBoard(board) {
+  return Array.isArray(board) ? board.map((tile) => toBattleWireTile(tile)) : [];
+}
+
+function toBattleWireState(state) {
+  if (!state || typeof state !== 'object') return null;
+  return {
+    p1Main: toBattleWireBoard(state.p1Main),
+    p2Main: toBattleWireBoard(state.p2Main),
+    p1Reserve: toBattleWireBoard(state.p1Reserve),
+    p2Reserve: toBattleWireBoard(state.p2Reserve),
+    priorityPlayer: state.priorityPlayer || 'player1',
+    phase: state.phase || 'battle',
+    roundNumber: Number(state.roundNumber || 0),
+    ...(state.movementPhase ? { movementPhase: toSocketSafe(state.movementPhase) } : {})
+  };
+}
+
+function toBattleWireStateDelta(previousState, nextState) {
+  const delta = { boards: {} };
+  BATTLE_BOARD_KEYS.forEach((boardKey) => {
+    const previousBoard = Array.isArray(previousState?.[boardKey]) ? previousState[boardKey] : [];
+    const nextBoard = Array.isArray(nextState?.[boardKey]) ? nextState[boardKey] : [];
+    const changes = [];
+    const length = Math.max(previousBoard.length, nextBoard.length);
+    for (let index = 0; index < length; index += 1) {
+      if (!valuesMatch(previousBoard[index], nextBoard[index])) {
+        changes.push([index, nextBoard[index] ?? null]);
+      }
+    }
+    if (changes.length > 0) delta.boards[boardKey] = changes;
+  });
+
+  ['priorityPlayer', 'phase', 'roundNumber'].forEach((key) => {
+    if (!valuesMatch(previousState?.[key], nextState?.[key])) {
+      delta[key] = nextState?.[key] ?? null;
+    }
+  });
+
+  if (!valuesMatch(previousState?.movementPhase, nextState?.movementPhase)) {
+    delta.movementPhase = nextState?.movementPhase ?? null;
+  }
+
+  return delta;
+}
+
+function removeEmbeddedTiles(value) {
+  if (Array.isArray(value)) return value.map((entry) => removeEmbeddedTiles(entry));
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  Object.entries(value).forEach(([key, entry]) => {
+    if (key !== 'tile') out[key] = removeEmbeddedTiles(entry);
+  });
+  return out;
+}
+
+function toBattleWireAction(action) {
+  return removeEmbeddedTiles(toSocketSafe(action));
+}
+
+function toBattleWireStep(step) {
+  if (!step || typeof step !== 'object') return step;
+  const { state, ...action } = step;
+  const wireStep = toBattleWireAction(action);
+  if (state && typeof state === 'object') {
+    wireStep.state = toBattleWireState(state);
+  }
+  return wireStep;
+}
+
 function buildBattleStateSnapshotFromStep(step) {
   if (!step || typeof step !== 'object' || !step.state || typeof step.state !== 'object') return null;
-  const lastAction = toSocketSafe({ ...step });
-  if (lastAction && typeof lastAction === 'object' && Object.prototype.hasOwnProperty.call(lastAction, 'state')) {
-    delete lastAction.state;
-  }
+  const { state, ...action } = step;
+  const lastAction = toBattleWireAction(action);
   const snapshot = {
-    ...step.state,
+    ...toBattleWireState(state),
     lastAction,
     seq: Number(step.seq || 0)
   };
-  return toSocketSafe(snapshot);
+  return snapshot;
 }
 
 function buildBattleStateSnapshotFromState(state, lastAction = null) {
   if (!state || typeof state !== 'object') return null;
   const safeAction = lastAction && typeof lastAction === 'object'
-    ? toSocketSafe({ ...lastAction })
+    ? toBattleWireAction({ ...lastAction })
     : null;
   if (safeAction && typeof safeAction === 'object' && Object.prototype.hasOwnProperty.call(safeAction, 'state')) {
     delete safeAction.state;
   }
-  return toSocketSafe({
-    p1Main: deepClone(state.p1Main || []),
-    p2Main: deepClone(state.p2Main || []),
-    p1Reserve: deepClone(state.p1Reserve || []),
-    p2Reserve: deepClone(state.p2Reserve || []),
-    priorityPlayer: state.priorityPlayer || 'player1',
-    phase: state.phase || 'battle',
-    roundNumber: Number(state.roundNumber || 0),
+  return {
+    ...toBattleWireState(state),
     lastAction: safeAction,
     seq: Number((safeAction && safeAction.seq) || state.seq || 0)
-  });
+  };
+}
+
+function getSerializedPayloadBytes(payload) {
+  try {
+    return Buffer.byteLength(JSON.stringify(payload), 'utf8');
+  } catch (error) {
+    console.error('[Betting] Could not measure outbound payload:', error);
+    return 0;
+  }
 }
 
 const DRAFTABLE_HEROES = HEROES.filter((hero) => hero && hero.draftable !== false);
@@ -226,7 +341,8 @@ function chooseSideBet(heroOptions) {
 
 function createBattleSpec(roundNumber) {
   const [botA, botB] = chooseBotNames();
-  const mainSlots = sampleUnique([0, 1, 2, 3, 4, 5, 6, 7, 8], 5);
+  const mainSlotsA = sampleUnique([0, 1, 2, 3, 4, 5, 6, 7, 8], 5);
+  const mainSlotsB = sampleUnique([0, 1, 2, 3, 4, 5, 6, 7, 8], 5);
 
   const teamA = {
     main: makeEmptyMain('player1'),
@@ -243,21 +359,22 @@ function createBattleSpec(roundNumber) {
   const heroOptions = [];
 
   for (let i = 0; i < 5; i += 1) {
-    const slot = mainSlots[i];
+    const slotA = mainSlotsA[i];
+    const slotB = mainSlotsB[i];
     const heroA = heroesA[i];
     const heroB = heroesB[i];
     if (heroA) {
-      const uidA = `r${roundNumber}-p1-main-${slot}-${heroA.id}-${i}`;
-      teamA.main[slot] = {
-        ...teamA.main[slot],
+      const uidA = `r${roundNumber}-p1-main-${slotA}-${heroA.id}-${i}`;
+      teamA.main[slotA] = {
+        ...teamA.main[slotA],
         hero: cloneHeroForBattle(heroA, uidA)
       };
       heroOptions.push({ uid: uidA, name: heroA.name, team: botA });
     }
     if (heroB) {
-      const uidB = `r${roundNumber}-p2-main-${slot}-${heroB.id}-${i}`;
-      teamB.main[slot] = {
-        ...teamB.main[slot],
+      const uidB = `r${roundNumber}-p2-main-${slotB}-${heroB.id}-${i}`;
+      teamB.main[slotB] = {
+        ...teamB.main[slotB],
         hero: cloneHeroForBattle(heroB, uidB)
       };
       heroOptions.push({ uid: uidB, name: heroB.name, team: botB });
@@ -673,6 +790,140 @@ function chooseMovementDecisionForSide(side, p1Main, p1Reserve, p2Main, p2Reserv
     sourceId,
     destinationId
   };
+}
+
+const createWorkerRoundState = (p1Main, p2Main, p1Reserve, p2Reserve, priorityPlayer, roundNumber, movementPhase = null) => ({
+  p1Main: deepClone(p1Main || []),
+  p2Main: deepClone(p2Main || []),
+  p1Reserve: deepClone(p1Reserve || []),
+  p2Reserve: deepClone(p2Reserve || []),
+  priorityPlayer: priorityPlayer || 'player1',
+  phase: movementPhase ? 'movement' : 'battle',
+  roundNumber: Number(roundNumber || 0),
+  ...(movementPhase ? { movementPhase: toSocketSafe(deepClone(movementPhase)) } : {})
+});
+
+export async function executeBettingRoundInWorker(input) {
+  const round = Number(input?.round || 1);
+  const movementSteps = [];
+  let p1Main = input?.p1Main || [];
+  let p2Main = input?.p2Main || [];
+  let p1Reserve = input?.p1Reserve || [];
+  let p2Reserve = input?.p2Reserve || [];
+  let priorityPlayer = input?.priorityPlayer || 'player1';
+
+  if (round > 1) {
+    const movementOrder = getMovementSequenceFromPriority(priorityPlayer);
+    for (let moveIndex = 0; moveIndex < movementOrder.length; moveIndex += 1) {
+      const mover = movementOrder[moveIndex];
+      const movementPhase = { sequence: movementOrder, index: moveIndex };
+      movementSteps.push({
+        type: 'movementStart',
+        state: createWorkerRoundState(p1Main, p2Main, p1Reserve, p2Reserve, priorityPlayer, round, movementPhase)
+      });
+
+      const decision = chooseMovementDecisionForSide(
+        mover,
+        p1Main,
+        p1Reserve,
+        p2Main,
+        p2Reserve,
+        movementPhase
+      );
+      if (decision) {
+        applyValidatedMoveDecisionToBoards({ p1Main, p2Main, p1Reserve, p2Reserve }, decision);
+      }
+
+      movementSteps.push({
+        type: 'movementSwap',
+        state: createWorkerRoundState(
+          p1Main,
+          p2Main,
+          p1Reserve,
+          p2Reserve,
+          priorityPlayer,
+          round,
+          { sequence: movementOrder, index: Math.min(moveIndex + 1, movementOrder.length - 1) }
+        )
+      });
+    }
+
+    movementSteps.push({
+      type: 'movementComplete',
+      state: createWorkerRoundState(p1Main, p2Main, p1Reserve, p2Reserve, priorityPlayer, round)
+    });
+    priorityPlayer = toPriorityPlayer(normalizePrioritySide(priorityPlayer) === 'p1' ? 'p2' : 'p1');
+  }
+
+  const result = await processMove(
+    {
+      p1Main,
+      p2Main,
+      p1Reserve,
+      p2Reserve,
+      roundNumber: Math.max(0, round - 1),
+      priorityPlayer,
+      phase: 'battle',
+      gameMode: 'classic',
+      lastCastActionBySide: input?.lastCastActionBySide || null
+    },
+    {
+      type: 'startRound',
+      priorityPlayer,
+      speedMultiplier: BETTING_BATTLE_SPEED_MULTIPLIER
+    },
+    null,
+    {
+      returnSteps: true,
+      maxStepQueueLength: BETTING_MAX_BUFFERED_BATTLE_STEPS
+    }
+  );
+
+  return { movementSteps, result };
+}
+
+export function runBettingRoundInWorker(input, {
+  timeoutMs = BETTING_ROUND_EXECUTION_TIMEOUT_MS,
+  workerUrl = BETTING_ROUND_WORKER_URL,
+  WorkerConstructor = Worker
+} = {}) {
+  return new Promise((resolve, reject) => {
+    const worker = new WorkerConstructor(workerUrl, { workerData: { input } });
+    let settled = false;
+    let timeoutId = null;
+
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+      worker.terminate().catch(() => {});
+      callback(value);
+    };
+
+    timeoutId = setTimeout(() => {
+      const error = new Error(`Betting round worker exceeded ${timeoutMs}ms.`);
+      error.code = 'BETTING_ROUND_WORKER_TIMEOUT';
+      finish(reject, error);
+    }, timeoutMs);
+
+    worker.once('message', (message) => {
+      if (message?.ok) {
+        finish(resolve, message.value);
+        return;
+      }
+      const error = new Error(message?.error?.message || 'Betting round worker failed.');
+      error.code = message?.error?.code || 'BETTING_ROUND_WORKER_ERROR';
+      finish(reject, error);
+    });
+    worker.once('error', (error) => finish(reject, error));
+    worker.once('exit', (code) => {
+      if (code !== 0) {
+        const error = new Error(`Betting round worker exited with code ${code}.`);
+        error.code = 'BETTING_ROUND_WORKER_EXIT';
+        finish(reject, error);
+      }
+    });
+  });
 }
 
 async function simulateBattleWithTimeout(spec, timeoutMs = 15_000, options = {}) {
@@ -1566,6 +1817,7 @@ export function createBettingModeManager(io) {
   const lobbyCodeBySocketId = new Map();
   const lobbyCodeByPlayerId = new Map();
   const playerIdBySocketId = new Map();
+  const remoteLobbyCodeBySocketId = new Map();
 
   const roomForLobby = (code) => `betting:${code}`;
 
@@ -1577,10 +1829,36 @@ export function createBettingModeManager(io) {
 
   const getPlayerName = (socket) => String(socket?.data?.playfab?.username || 'Player');
 
+  const getSocketOwnerInstanceId = (socket) => (
+    String(socket?.data?.bettingSocketOwnerInstanceId || BETTING_SERVER_INSTANCE_ID)
+  );
+
   const getLiveSocket = (socketId) => {
     if (!socketId) return null;
     return io.sockets.sockets.get(String(socketId)) || null;
   };
+
+  const requestClusterResponses = async (event, payload) => {
+    if (typeof io.serverSideEmitWithAck !== 'function') return [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const responses = await io.serverSideEmitWithAck(event, payload);
+        if (Array.isArray(responses) && responses.length > 0) return responses;
+      } catch (error) {
+        if (attempt === 1) {
+          console.error('[Betting] Cluster request failed', { event, error });
+          return [];
+        }
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return [];
+  };
+
+  const getClusterResponse = (responses, predicate) => (
+    (Array.isArray(responses) ? responses : []).find(predicate) || null
+  );
 
   const reconcilePlayerConnectionState = (lobby, playerId, now = Date.now()) => {
     if (!lobby || !playerId) return null;
@@ -1592,9 +1870,12 @@ export function createBettingModeManager(io) {
     }
 
     const socketId = player.socketId ? String(player.socketId) : null;
-    const liveSocket = socketId ? getLiveSocket(socketId) : null;
+    const socketOwnerInstanceId = String(player.socketOwnerInstanceId || BETTING_SERVER_INSTANCE_ID);
+    const liveSocket = socketId && socketOwnerInstanceId === BETTING_SERVER_INSTANCE_ID
+      ? getLiveSocket(socketId)
+      : null;
 
-    if (socketId && !liveSocket) {
+    if (socketId && socketOwnerInstanceId === BETTING_SERVER_INSTANCE_ID && !liveSocket) {
       lobbyCodeBySocketId.delete(socketId);
       player.socketId = null;
       player.online = false;
@@ -1822,24 +2103,24 @@ export function createBettingModeManager(io) {
     return changed;
   };
 
-  const emitBattleStateSnapshot = (lobby, step) => {
+  const updateBattleStateSnapshot = (lobby, step) => {
     if (!lobby || !step) return;
     const payload = buildBattleStateSnapshotFromStep(step);
     if (!payload) return;
     lobby.liveBattleState = payload;
-    const stepType = String(step?.type || '').toLowerCase();
-    const now = Date.now();
-    const alwaysEmit = stepType === 'movementcomplete'
-      || stepType === 'roundcomplete'
-      || stepType === 'gameend'
-      || stepType === 'castapplied'
-      || stepType === 'deathapplied';
-    const lastEmittedAt = Number(lobby.playbackStateLastEmittedAt || 0);
-    if (!alwaysEmit && lastEmittedAt > 0 && (now - lastEmittedAt) < BETTING_LIVE_STATE_STREAM_MIN_MS) {
-      return;
+  };
+
+  const recordBattleWirePayload = (lobby, event, payload) => {
+    if (!lobby) return;
+    if (!lobby.battleWireStats) {
+      lobby.battleWireStats = { bytes: 0, events: {} };
     }
-    lobby.playbackStateLastEmittedAt = now;
-    io.to(roomForLobby(lobby.code)).emit('bettingBattleState', payload);
+    const bytes = getSerializedPayloadBytes(payload);
+    lobby.battleWireStats.bytes += bytes;
+    const eventStats = lobby.battleWireStats.events[event] || { bytes: 0, count: 0 };
+    eventStats.bytes += bytes;
+    eventStats.count += 1;
+    lobby.battleWireStats.events[event] = eventStats;
   };
 
   const sendNextPlaybackStep = (lobby) => {
@@ -1856,8 +2137,18 @@ export function createBettingModeManager(io) {
 
     const step = session.steps[session.index];
     session.awaitingAck = true;
-  emitBattleStateSnapshot(lobby, step);
-    io.to(roomForLobby(lobby.code)).emit('bettingBattleStep', withTimelineMeta(step));
+    updateBattleStateSnapshot(lobby, step);
+    const wireStep = toBattleWireStep(step);
+    const wireState = wireStep?.state || null;
+    let payload = { ...wireStep };
+    if (session.previousWireState && wireState) {
+      payload.stateDelta = toBattleWireStateDelta(session.previousWireState, wireState);
+      delete payload.state;
+    }
+    session.previousWireState = wireState;
+    payload = withTimelineMeta(payload);
+    recordBattleWirePayload(lobby, 'bettingBattleStep', payload);
+    io.to(roomForLobby(lobby.code)).emit('bettingBattleStep', payload);
 
     clearPlaybackStepTimeout(lobby);
     session.timeout = setTimeout(() => {
@@ -1913,6 +2204,7 @@ export function createBettingModeManager(io) {
         steps,
         index: 0,
         awaitingAck: false,
+        previousWireState: null,
         timeout: null,
         resolve
       };
@@ -2060,12 +2352,12 @@ export function createBettingModeManager(io) {
       battle: lobby.battleSpec
         ? {
             bots: lobby.battleSpec.bots,
-            p1Main: toSocketSafe(lobby.battleSpec.p1Main),
-            p1Reserve: toSocketSafe(lobby.battleSpec.p1Reserve),
-            p2Main: toSocketSafe(lobby.battleSpec.p2Main),
-            p2Reserve: toSocketSafe(lobby.battleSpec.p2Reserve),
+            p1Main: toBattleWireBoard(lobby.battleSpec.p1Main),
+            p1Reserve: toBattleWireBoard(lobby.battleSpec.p1Reserve),
+            p2Main: toBattleWireBoard(lobby.battleSpec.p2Main),
+            p2Reserve: toBattleWireBoard(lobby.battleSpec.p2Reserve),
             sideBet: lobby.battleSpec.sideBet,
-            liveState: lobby.liveBattleState ? toSocketSafe(lobby.liveBattleState) : null,
+            liveState: lobby.liveBattleState || null,
             replay: null
           }
         : null,
@@ -2105,9 +2397,8 @@ export function createBettingModeManager(io) {
   };
 
   const emitLobbyBrowser = () => {
-    pruneStaleLobbies(Date.now());
-    const payload = { lobbies: serializeLobbyBrowser() };
-    io.emit('bettingLobbyBrowser', payload);
+    // Lobby browsers refresh by request so their contents can be merged across all owners.
+    // Broadcasting a local-only directory would overwrite remote lobbies on other Machines.
   };
 
   const staleLobbySweepTimer = setInterval(() => {
@@ -2133,9 +2424,7 @@ export function createBettingModeManager(io) {
     lobby.playerOrder.forEach((playerId) => {
       const socketId = lobby.players.get(playerId)?.socketId;
       if (!socketId) return;
-      const socket = io.sockets.sockets.get(socketId);
-      if (!socket) return;
-      socket.emit('bettingLobbyState', serializeLobby(lobby, socketId));
+      io.to(socketId).emit('bettingLobbyState', serializeLobby(lobby, socketId));
     });
     emitLobbyBrowser();
   };
@@ -2144,6 +2433,40 @@ export function createBettingModeManager(io) {
     const code = lobbyCodeBySocketId.get(socketId);
     if (!code) return null;
     return lobbiesByCode.get(code) || null;
+  };
+
+  const getRemoteLobbyCodeForSocket = (socketId) => (
+    remoteLobbyCodeBySocketId.get(String(socketId)) || null
+  );
+
+  const sendLobbyBrowser = async (socket) => {
+    pruneStaleLobbies(Date.now());
+    const responses = await requestClusterResponses('betting:cluster-list-lobbies', {});
+    const cardsByCode = new Map();
+    [serializeLobbyBrowser(), ...responses].forEach((cards) => {
+      (Array.isArray(cards) ? cards : []).forEach((card) => {
+        if (card?.code) cardsByCode.set(card.code, card);
+      });
+    });
+    socket.emit('bettingLobbyBrowser', { lobbies: Array.from(cardsByCode.values()) });
+  };
+
+  const forwardRemoteLobbyEvent = (socket, event, payload = {}) => {
+    const code = getRemoteLobbyCodeForSocket(socket.id);
+    if (!code) return false;
+    requestClusterResponses('betting:cluster-lobby-event', {
+      code,
+      event,
+      payload,
+      socketId: socket.id,
+      player: socket.data?.playfab || null
+    }).then((responses) => {
+      if (!getClusterResponse(responses, (response) => response?.claimed)) {
+        remoteLobbyCodeBySocketId.delete(socket.id);
+        socket.emit('bettingError', { message: 'Betting lobby is no longer available.' });
+      }
+    });
+    return true;
   };
 
   const deleteLobbyIfEmpty = (lobby) => {
@@ -2227,11 +2550,13 @@ export function createBettingModeManager(io) {
 
   const emitBattleSyncToSocket = (socket, lobby, { forceSync = false } = {}) => {
     if (!socket || !lobby || !lobby.liveBattleState) return;
-    socket.emit('bettingBattleState', {
+    const payload = {
       ...toSocketSafe(lobby.liveBattleState),
       forceSync: !!forceSync,
       syncNonce: Date.now()
-    });
+    };
+    recordBattleWirePayload(lobby, 'bettingBattleState', payload);
+    socket.emit('bettingBattleState', payload);
   };
 
   const buildMovementStateStep = (tracking, roundNumber, actionType, movementPhase = null) => {
@@ -2261,6 +2586,7 @@ export function createBettingModeManager(io) {
     lobby.betDeadlineTs = null;
     lobby.battleDeadlineTs = null;
     lobby.playbackPending = false;
+    lobby.battleWireStats = { bytes: 0, events: {} };
     lobby.battleVisualAcks = new Set();
     lobby.liveBattleState = buildBattleStateSnapshotFromState({
       p1Main: tracking.p1Main,
@@ -2285,83 +2611,26 @@ export function createBettingModeManager(io) {
         memory: getProcessMemorySnapshot()
       });
 
-      const steps = [];
-      if (round > 1) {
-        const movementOrder = getMovementSequenceFromPriority(tracking.priorityPlayer);
-        for (let moveIndex = 0; moveIndex < movementOrder.length; moveIndex += 1) {
-          const mover = movementOrder[moveIndex];
-          const movementPhase = { sequence: movementOrder, index: moveIndex };
-          steps.push(buildMovementStateStep(tracking, round, 'movementStart', movementPhase));
-
-          const decision = chooseMovementDecisionForSide(
-            mover,
-            tracking.p1Main,
-            tracking.p1Reserve,
-            tracking.p2Main,
-            tracking.p2Reserve,
-            movementPhase
-          );
-          if (decision) {
-            applyValidatedMoveDecisionToBoards({
-              p1Main: tracking.p1Main,
-              p2Main: tracking.p2Main,
-              p1Reserve: tracking.p1Reserve,
-              p2Reserve: tracking.p2Reserve
-            }, decision);
-          }
-
-          steps.push(buildMovementStateStep(
-            tracking,
-            round,
-            'movementSwap',
-            { sequence: movementOrder, index: Math.min(moveIndex + 1, movementOrder.length - 1) }
-          ));
-        }
-
-        steps.push(buildMovementStateStep(tracking, round, 'movementComplete'));
-
-        const nextPrioritySide = normalizePrioritySide(tracking.priorityPlayer) === 'p1' ? 'p2' : 'p1';
-        tracking.priorityPlayer = toPriorityPlayer(nextPrioritySide);
-      }
-
       const roundStartedAt = Date.now();
-      let roundExecutionTimedOut = false;
-      let roundTimeoutId = null;
+      let roundResult = null;
       let result = null;
       try {
-        result = await Promise.race([
-          processMove(
-            {
-              p1Main: tracking.p1Main,
-              p2Main: tracking.p2Main,
-              p1Reserve: tracking.p1Reserve,
-              p2Reserve: tracking.p2Reserve,
-              roundNumber: Math.max(0, round - 1),
-              priorityPlayer: tracking.priorityPlayer,
-              phase: 'battle',
-              gameMode: 'classic',
-              lastCastActionBySide: tracking.lastCastActionBySide || null
-            },
-            {
-              type: 'startRound',
-              priorityPlayer: tracking.priorityPlayer,
-              speedMultiplier: BETTING_BATTLE_SPEED_MULTIPLIER
-            },
-            null,
-            {
-              returnSteps: true,
-              maxStepQueueLength: BETTING_MAX_BUFFERED_BATTLE_STEPS
-            }
-          ),
-          new Promise((resolve) => {
-            roundTimeoutId = setTimeout(() => {
-              roundExecutionTimedOut = true;
-              resolve(null);
-            }, BETTING_ROUND_EXECUTION_TIMEOUT_MS);
-          })
-        ]);
-      } finally {
-        if (roundTimeoutId) clearTimeout(roundTimeoutId);
+        roundResult = await runBettingRoundInWorker({
+          round,
+          p1Main: tracking.p1Main,
+          p2Main: tracking.p2Main,
+          p1Reserve: tracking.p1Reserve,
+          p2Reserve: tracking.p2Reserve,
+          priorityPlayer: tracking.priorityPlayer,
+          lastCastActionBySide: tracking.lastCastActionBySide
+        });
+        result = roundResult?.result || null;
+      } catch (error) {
+        console.warn('[Betting] Live round worker failed', {
+          lobbyCode: lobby.code,
+          round,
+          error: error instanceof Error ? error.message : String(error)
+        });
       }
 
       if (!result) {
@@ -2370,7 +2639,7 @@ export function createBettingModeManager(io) {
           round,
           elapsedMs: Date.now() - roundStartedAt,
           timeoutMs: BETTING_ROUND_EXECUTION_TIMEOUT_MS,
-          bufferedSteps: steps.length,
+          bufferedSteps: Number(roundResult?.movementSteps?.length || 0),
           seq: tracking.seq,
           memory: getProcessMemorySnapshot()
         });
@@ -2381,13 +2650,18 @@ export function createBettingModeManager(io) {
           round,
           roundExecutionTimeoutMs: Number(BETTING_ROUND_EXECUTION_TIMEOUT_MS),
           roundExecutionElapsedMs: Math.max(0, Date.now() - roundStartedAt),
-          bufferedSteps: Number(steps.length || 0)
+          bufferedSteps: Number(roundResult?.movementSteps?.length || 0)
         };
         applyBattleOutcomeToLobby(lobby, timedOutOutcome);
         tryAdvanceBattleToSummary(lobby);
         return;
       }
 
+      const steps = (Array.isArray(roundResult?.movementSteps) ? roundResult.movementSteps : [])
+        .map((step) => ({
+          ...step,
+          seq: ++tracking.seq
+        }));
       const normalizedSteps = Array.isArray(result?.steps)
         ? result.steps
             .filter((step) => step && typeof step === 'object')
@@ -2611,6 +2885,14 @@ export function createBettingModeManager(io) {
     lobby.lastSettledRound = Number(lobby.currentRound || 0);
     lobby.liveBattleRuntime = null;
 
+    const wireStats = lobby.battleWireStats || { bytes: 0, events: {} };
+    console.info('[Betting] Round outbound payloads', {
+      lobbyCode: lobby.code,
+      round: lobby.currentRound,
+      bytes: wireStats.bytes,
+      events: wireStats.events
+    });
+
     emitLobbyState(lobby);
 
     clearLobbyTimer(lobby);
@@ -2800,6 +3082,7 @@ export function createBettingModeManager(io) {
       lobby.players.set(playerId, {
         playerId,
         socketId: socket.id,
+        socketOwnerInstanceId: getSocketOwnerInstanceId(socket),
         username: getPlayerName(socket),
         coins: BETTING_STARTING_COINS,
         online: true,
@@ -2817,8 +3100,15 @@ export function createBettingModeManager(io) {
     };
 
     socket.on('listBettingLobbies', () => {
-      pruneStaleLobbies(Date.now());
-      socket.emit('bettingLobbyBrowser', { lobbies: serializeLobbyBrowser() });
+      sendLobbyBrowser(socket);
+    });
+
+    socket.on('resumeBettingLobby', (payload = {}) => {
+      if (!socket.data?.playfab) {
+        socket.emit('bettingError', { message: 'You must be logged in to resume a lobby.' });
+        return;
+      }
+      onAuthenticated(socket, { allowTakeover: payload?.takeOver === true });
     });
 
     socket.on('createBettingLobby', () => {
@@ -2829,7 +3119,7 @@ export function createBettingModeManager(io) {
       createLobbyInternal(payload.visibility);
     });
 
-    socket.on('joinBettingLobby', (payload = {}) => {
+    socket.on('joinBettingLobby', async (payload = {}) => {
       pruneStaleLobbies(Date.now());
       if (!socket.data || !socket.data.playfab) {
         socket.emit('bettingError', { message: 'You must be logged in to join a lobby.' });
@@ -2842,7 +3132,19 @@ export function createBettingModeManager(io) {
       const code = String(payload.code || '').trim().toUpperCase();
       const lobby = lobbiesByCode.get(code);
       if (!lobby) {
-        socket.emit('bettingError', { message: 'Lobby not found.' });
+        const responses = await requestClusterResponses('betting:cluster-join-lobby', {
+          code,
+          socketId: socket.id,
+          socketOwnerInstanceId: getSocketOwnerInstanceId(socket),
+          player: socket.data.playfab
+        });
+        const response = getClusterResponse(responses, (entry) => entry?.claimed);
+        if (!response?.joined) {
+          socket.emit('bettingError', { message: response?.message || 'Lobby not found.' });
+          return;
+        }
+        remoteLobbyCodeBySocketId.set(socket.id, code);
+        socket.join(roomForLobby(code));
         return;
       }
       if (lobby.playerOrder.length >= BETTING_MAX_PLAYERS) {
@@ -2870,6 +3172,7 @@ export function createBettingModeManager(io) {
       if (lobby.players.has(playerId)) {
         const player = lobby.players.get(playerId);
         player.socketId = socket.id;
+        player.socketOwnerInstanceId = getSocketOwnerInstanceId(socket);
         player.online = true;
         player.username = getPlayerName(socket);
         player.lastSeenAt = Date.now();
@@ -2877,6 +3180,7 @@ export function createBettingModeManager(io) {
         lobby.players.set(playerId, {
           playerId,
           socketId: socket.id,
+          socketOwnerInstanceId: getSocketOwnerInstanceId(socket),
           username: getPlayerName(socket),
           coins: BETTING_STARTING_COINS,
           online: true,
@@ -2893,10 +3197,17 @@ export function createBettingModeManager(io) {
     });
 
     socket.on('leaveBettingLobby', () => {
+      if (forwardRemoteLobbyEvent(socket, 'leaveBettingLobby')) {
+        const remoteCode = getRemoteLobbyCodeForSocket(socket.id);
+        remoteLobbyCodeBySocketId.delete(socket.id);
+        if (remoteCode) socket.leave(roomForLobby(remoteCode));
+        return;
+      }
       removeFromLobby(socket);
     });
 
     socket.on('startBettingGame', () => {
+      if (forwardRemoteLobbyEvent(socket, 'startBettingGame')) return;
       const playerId = getPlayerId(socket);
       const lobby = getLobbyForSocket(socket.id);
       if (!lobby) {
@@ -2928,6 +3239,7 @@ export function createBettingModeManager(io) {
     });
 
     socket.on('placeBettingBet', (payload = {}) => {
+      if (forwardRemoteLobbyEvent(socket, 'placeBettingBet', payload)) return;
       const lobby = getLobbyForSocket(socket.id);
       if (!lobby) return;
       if (lobby.phase !== 'betting') return;
@@ -3018,7 +3330,20 @@ export function createBettingModeManager(io) {
       emitLobbyState(lobby);
     });
 
+    socket.on('withdrawBettingBet', () => {
+      if (forwardRemoteLobbyEvent(socket, 'withdrawBettingBet')) return;
+      const lobby = getLobbyForSocket(socket.id);
+      if (!lobby || lobby.phase !== 'betting') return;
+
+      const playerId = getPlayerId(socket);
+      if (!playerId || !lobby.bets[playerId]) return;
+
+      delete lobby.bets[playerId];
+      emitLobbyState(lobby);
+    });
+
     socket.on('bettingBattleVisualComplete', (payload = {}) => {
+      if (forwardRemoteLobbyEvent(socket, 'bettingBattleVisualComplete', payload)) return;
       const lobby = getLobbyForSocket(socket.id);
       if (!lobby || lobby.phase !== 'battle') return;
       if (lobby.settlingRound) return;
@@ -3046,6 +3371,7 @@ export function createBettingModeManager(io) {
     });
 
     socket.on('bettingBattleStepAck', (payload = {}) => {
+      if (forwardRemoteLobbyEvent(socket, 'bettingBattleStepAck', payload)) return;
       const lobby = getLobbyForSocket(socket.id);
       if (!lobby) return;
 
@@ -3085,20 +3411,37 @@ export function createBettingModeManager(io) {
     });
 
     socket.on('requestBettingBattleSync', () => {
+      if (forwardRemoteLobbyEvent(socket, 'requestBettingBattleSync')) return;
       const lobby = getLobbyForSocket(socket.id);
       if (!lobby || lobby.phase !== 'battle') return;
       emitBattleSyncToSocket(socket, lobby, { forceSync: true });
     });
   };
 
-  const onAuthenticated = (socket) => {
+  const onAuthenticated = (socket, { allowTakeover = false } = {}) => {
     pruneStaleLobbies(Date.now());
     const playerId = getPlayerId(socket);
     if (!playerId) return;
 
     const existing = getExistingLobbyForPlayer(playerId, Date.now());
     if (!existing || !existing.lobby) {
-      socket.emit('bettingLobbyBrowser', { lobbies: serializeLobbyBrowser() });
+      requestClusterResponses('betting:cluster-resume-player', {
+        socketId: socket.id,
+        socketOwnerInstanceId: getSocketOwnerInstanceId(socket),
+        player: socket.data?.playfab || null,
+        allowTakeover
+      }).then((responses) => {
+        const response = getClusterResponse(responses, (entry) => entry?.claimed);
+        if (response?.resumed && response.code) {
+          remoteLobbyCodeBySocketId.set(socket.id, response.code);
+          socket.join(roomForLobby(response.code));
+          if (response.state) {
+            socket.emit('bettingLobbyState', response.state);
+          }
+          return;
+        }
+        sendLobbyBrowser(socket);
+      });
       return;
     }
 
@@ -3114,15 +3457,24 @@ export function createBettingModeManager(io) {
       delete lobby.bets[playerId];
       lobbyCodeByPlayerId.delete(playerId);
       deleteLobbyIfEmpty(lobby);
-      socket.emit('bettingLobbyBrowser', { lobbies: serializeLobbyBrowser() });
+      sendLobbyBrowser(socket);
       return;
     }
 
     const player = lobby.players.get(playerId);
     if (player.online && player.socketId && player.socketId !== socket.id && getLiveSocket(player.socketId)) {
-      socket.emit('bettingError', { message: 'This account is already connected to that betting lobby on another device/tab.' });
-      socket.emit('bettingLobbyBrowser', { lobbies: serializeLobbyBrowser() });
-      return;
+      if (!allowTakeover) {
+        socket.emit('bettingError', { message: 'This account is already connected to that betting lobby on another device/tab.' });
+        sendLobbyBrowser(socket);
+        return;
+      }
+
+      const previousSocketId = String(player.socketId);
+      const previousSocket = getLiveSocket(previousSocketId);
+      lobbyCodeBySocketId.delete(previousSocketId);
+      playerIdBySocketId.delete(previousSocketId);
+      previousSocket?.leave(roomForLobby(lobby.code));
+      previousSocket?.emit('bettingError', { message: 'Your betting lobby was resumed from another connection.' });
     }
 
     lobbyCodeBySocketId.set(socket.id, lobby.code);
@@ -3130,6 +3482,7 @@ export function createBettingModeManager(io) {
     socket.join(roomForLobby(lobby.code));
 
     player.socketId = socket.id;
+    player.socketOwnerInstanceId = getSocketOwnerInstanceId(socket);
     player.online = true;
     player.username = getPlayerName(socket);
     player.lastSeenAt = Date.now();
@@ -3138,6 +3491,12 @@ export function createBettingModeManager(io) {
   };
 
   const onDisconnect = (socket) => {
+    const remoteCode = getRemoteLobbyCodeForSocket(socket.id);
+    if (remoteCode) {
+      forwardRemoteLobbyEvent(socket, '__disconnect__');
+      remoteLobbyCodeBySocketId.delete(socket.id);
+      return;
+    }
     const lobby = getLobbyForSocket(socket.id);
     const playerId = playerIdBySocketId.get(socket.id);
     lobbyCodeBySocketId.delete(socket.id);
@@ -3152,6 +3511,101 @@ export function createBettingModeManager(io) {
     emitLobbyState(lobby);
     tryAdvanceBattleToSummary(lobby);
   };
+
+  const createClusterSocket = (request) => {
+    const handlers = new Map();
+    const socketId = String(request.socketId || '');
+    return {
+      id: socketId,
+      data: {
+        playfab: request.player || null,
+        bettingSocketOwnerInstanceId: request.socketOwnerInstanceId || null
+      },
+      on: (event, handler) => {
+        handlers.set(event, handler);
+      },
+      emit: (event, payload) => {
+        io.to(socketId).emit(event, payload);
+      },
+      join: () => {},
+      leave: (room) => {
+        io.serverSideEmit('betting:cluster-leave-room', { socketId, room });
+      },
+      handlers
+    };
+  };
+
+  const dispatchClusterLobbyEvent = (request) => {
+    const virtualSocket = createClusterSocket(request);
+    onConnection(virtualSocket);
+    const handler = virtualSocket.handlers.get(request.event);
+    if (typeof handler !== 'function') return false;
+    handler(request.payload || {});
+    return true;
+  };
+
+  io.on('betting:cluster-list-lobbies', (_payload, callback) => {
+    callback(serializeLobbyBrowser());
+  });
+
+  io.on('betting:cluster-diagnostic', (_payload, callback) => {
+    callback({ instanceId: BETTING_SERVER_INSTANCE_ID });
+  });
+
+  io.on('betting:cluster-join-lobby', (request, callback) => {
+    const code = String(request?.code || '').trim().toUpperCase();
+    const lobby = lobbiesByCode.get(code);
+    if (!lobby) {
+      callback({ claimed: false });
+      return;
+    }
+
+    dispatchClusterLobbyEvent({ ...request, code, event: 'joinBettingLobby', payload: { code } });
+    const playerId = String(request?.player?.playFabId || '');
+    const joined = !!playerId && lobby.players.get(playerId)?.socketId === String(request.socketId);
+    callback({ claimed: true, joined, message: joined ? null : 'Could not join this lobby.' });
+  });
+
+  io.on('betting:cluster-lobby-event', (request, callback) => {
+    const code = String(request?.code || '').trim().toUpperCase();
+    const lobby = lobbiesByCode.get(code);
+    const playerId = String(request?.player?.playFabId || '');
+    const player = playerId ? lobby?.players.get(playerId) : null;
+    if (!lobby || !player || player.socketId !== String(request?.socketId || '')) {
+      callback({ claimed: false });
+      return;
+    }
+
+    if (request.event === '__disconnect__') {
+      onDisconnect(createClusterSocket(request));
+    } else {
+      dispatchClusterLobbyEvent(request);
+    }
+    callback({ claimed: true });
+  });
+
+  io.on('betting:cluster-resume-player', (request, callback) => {
+    const playerId = String(request?.player?.playFabId || '');
+    const existing = getExistingLobbyForPlayer(playerId, Date.now());
+    if (!existing?.lobby || existing.lobby.phase === 'complete') {
+      callback({ claimed: false });
+      return;
+    }
+
+    onAuthenticated(createClusterSocket(request), { allowTakeover: request?.allowTakeover === true });
+    const resumed = existing.lobby.players.get(playerId)?.socketId === String(request.socketId);
+    callback({
+      claimed: true,
+      resumed,
+      code: existing.lobby.code,
+      state: resumed ? serializeLobby(existing.lobby, String(request.socketId)) : null
+    });
+  });
+
+  io.on('betting:cluster-leave-room', (request) => {
+    const socket = getLiveSocket(request?.socketId);
+    if (socket && request?.room) socket.leave(String(request.room));
+  });
 
   return {
     onConnection,

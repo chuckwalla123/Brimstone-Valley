@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
-import { DndProvider, useDrag, useDrop } from 'react-dnd';
-import { HTML5Backend } from 'react-dnd-html5-backend';
+import { DndProvider, useDrag, useDragLayer, useDrop } from 'react-dnd';
+import { HTML5Backend, getEmptyImage } from 'react-dnd-html5-backend';
 import { HEROES } from './heroes.js';
 import { indexToRow } from './targeting';
 import { getAI } from './ai';
 import getAssetPath from './utils/assetPath';
 import { getSpellById } from './spells.js';
 import { getEffectByName } from './effects.js';
+import DraftSpellPreview from './DraftSpellPreview.jsx';
 
 /* --- SVG Icons --- */
 function HeartIcon() {
@@ -219,11 +220,16 @@ function MiniTile({ tile }) {
 
 /* --- Draggable Hero --- */
 function HeroCard({ hero, onHover, onUnhover }) {
-  const [{ isDragging }, drag] = useDrag({
+  const [{ isDragging }, drag, preview] = useDrag({
     type: 'HERO',
     item: { hero },
     collect: (monitor) => ({ isDragging: !!monitor.isDragging() }),
   });
+
+  // Hide the browser's native drag image; DraftDragPreview renders the custom one.
+  useEffect(() => {
+    preview(getEmptyImage(), { captureDraggingState: true });
+  }, [preview]);
 
   // Create a mock tile object for rendering
   const mockTile = {
@@ -249,6 +255,54 @@ function HeroCard({ hero, onHover, onUnhover }) {
       onMouseLeave={() => onUnhover && onUnhover()}
     >
       <MiniTile tile={mockTile} />
+    </div>
+  );
+}
+
+function DraftDragPreview() {
+  const { hero, isDragging, offset } = useDragLayer((monitor) => ({
+    hero: monitor.getItem()?.hero || null,
+    isDragging: monitor.isDragging() && monitor.getItemType() === 'HERO',
+    offset: monitor.getClientOffset(),
+  }));
+
+  if (!isDragging || !hero || !offset) return null;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        left: 0,
+        top: 0,
+        transform: `translate(${offset.x - 48}px, ${offset.y - 58}px)`,
+        pointerEvents: 'none',
+        zIndex: 10000,
+        width: 96,
+        height: 116,
+        opacity: 0.65,
+        overflow: 'hidden',
+        border: '2px solid #90caf9',
+        borderRadius: 8,
+        background: '#1b1b1b',
+        boxShadow: '0 8px 18px rgba(0, 0, 0, 0.6)',
+      }}
+    >
+      {hero.image ? <img src={getAssetPath(hero.image)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+      <span style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        padding: '4px',
+        background: 'rgba(0, 0, 0, 0.7)',
+        color: '#fff',
+        fontSize: 12,
+        fontWeight: 700,
+        textAlign: 'center',
+      }}
+      >
+        {hero.name}
+      </span>
     </div>
   );
 }
@@ -281,16 +335,23 @@ function EffectsColumn({ tileId }) {
 }
 
 /* --- Droppable Tile --- */
-function Tile({ tile, onHeroDrop, disabled, highlightFor, onHover, onUnhover }) {
-  const [{ isOver, canDrop }, drop] = useDrop({
+function Tile({ tile, onHeroDrop, disabled, highlightFor, onHover, onUnhover, onPreviewStart, onPreviewEnd }) {
+  const [{ isOver, canDrop, draggedHero }, drop] = useDrop({
     accept: 'HERO',
     drop: (item) => onHeroDrop(item.hero, tile.player, tile.index, tile.type),
     canDrop: () => !disabled,
     collect: (monitor) => ({
       isOver: !!monitor.isOver(),
       canDrop: !!monitor.canDrop(),
+      draggedHero: monitor.getItem()?.hero || null,
     }),
   });
+
+  useEffect(() => {
+    if (!isOver || !canDrop || tile.type !== 'main' || !draggedHero) return undefined;
+    onPreviewStart(draggedHero, tile);
+    return () => onPreviewEnd(tile.id);
+  }, [isOver, canDrop, draggedHero, tile.id, tile.type, onPreviewStart, onPreviewEnd]);
 
   const occupied = !!tile.hero;
 
@@ -340,6 +401,7 @@ function Tile({ tile, onHeroDrop, disabled, highlightFor, onHover, onUnhover }) 
       {/* Main tile */}
       <div
         ref={drop}
+        data-draft-preview-token={tile.type === 'main' ? `${tile.player === 'player1' ? 'p1' : tile.player === 'player2' ? 'p2' : 'p3'}:${tile.index}` : undefined}
         className={`db-tile ${occupied ? 'db-tile-occupied' : 'db-tile-empty'} ${stateClass} ${disabledClass}`}
         title={occupied ? tile.hero.name : 'Empty'}
         style={{ ...baseStyle, ...highlightStyle, cursor: occupied ? 'pointer' : 'default' }}
@@ -554,6 +616,14 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
   
   // Hover info state for showing spell details
   const [hoverInfo, setHoverInfo] = useState(null);
+  const [spellPreview, setSpellPreview] = useState(null);
+  const startSpellPreview = useCallback((hero, tile) => {
+    const side = tile.player === 'player1' ? 'p1' : tile.player === 'player2' ? 'p2' : 'p3';
+    setSpellPreview({ hero, side, index: tile.index, tileId: tile.id });
+  }, []);
+  const endSpellPreview = useCallback((tileId) => {
+    setSpellPreview(current => current?.tileId === tileId ? null : current);
+  }, []);
   const handleTileHover = useCallback((tile) => {
     if (tile && tile.hero) setHoverInfo({ tile, hero: tile.hero });
   }, []);
@@ -601,6 +671,7 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
     const ai = getAI(aiDifficulty);
     const delay = ai.getThinkingDelay();
 
+    let cancelled = false;
     const timer = setTimeout(async () => {
       // Double-check we haven't already acted on this step (in case of race condition)
       if (aiActedStepRef.current >= step) return;
@@ -614,8 +685,23 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
           p1Main,
           p1Reserve,
         };
-        const decision = await ai.makeBanDecision(availableHeroes, boardState);
-        if (decision) {
+        let decision;
+        try {
+          decision = await ai.makeBanDecision(availableHeroes, boardState, {
+            gameMode,
+            draftActions: actions.slice(step + 1),
+          });
+        } catch (error) {
+          if (aiDifficulty !== 'medium2') throw error;
+          if (gameMode === 'classic') {
+            console.error('[AI] MediumAI2 ledger ban failed', error);
+            if (!cancelled) alert('MediumAI2 could not complete its ledger draft search. Check the console for details.');
+            return;
+          }
+          console.error('[AI] MediumAI2 ban failed; using EasyAI+ instead', error);
+          decision = await getAI('easy-plus').makeBanDecision(availableHeroes, boardState);
+        }
+        if (!cancelled && decision) {
           handleBanDrop(decision);
         }
       } else if (currentAction.type === 'pick') {
@@ -657,17 +743,34 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
             p1Main,
             p1Reserve
           };
-          decision = await ai.makePickDecision(availableHeroes, boardState);
+          try {
+            decision = await ai.makePickDecision(availableHeroes, boardState, {
+              gameMode,
+              draftActions: actions.slice(step + 1),
+            });
+          } catch (error) {
+            if (aiDifficulty !== 'medium' && aiDifficulty !== 'medium2') throw error;
+            if (aiDifficulty === 'medium2' && gameMode === 'classic') {
+              console.error('[AI] MediumAI2 ledger pick failed', error);
+              if (!cancelled) alert('MediumAI2 could not complete its ledger draft search. Check the console for details.');
+              return;
+            }
+            console.error('[AI] Draft simulation failed; using EasyAI+ instead', error);
+            decision = await getAI('easy-plus').makePickDecision(availableHeroes, boardState);
+          }
         }
         
-        if (decision) {
+        if (!cancelled && decision) {
           
           handleHeroDropToTile(decision.hero, 'player2', decision.slotIndex, decision.slotType);
         }
       }
     }, delay);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [aiDifficulty, currentAction, step]);
 
   const handleBanDrop = (hero) => {
@@ -731,7 +834,7 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
           const tile = mainTiles[i];
           const disabled = !isPickForPlayer || !!tile.hero || mainCount >= 5;
           const highlightFor = isPickForPlayer ? playerId : null;
-          return <Tile key={tile.id} tile={tile} onHeroDrop={handleHeroDropToTile} disabled={disabled} highlightFor={highlightFor} onHover={handleTileHover} onUnhover={handleTileUnhover} />;
+          return <Tile key={tile.id} tile={tile} onHeroDrop={handleHeroDropToTile} disabled={disabled} highlightFor={highlightFor} onHover={handleTileHover} onUnhover={handleTileUnhover} onPreviewStart={startSpellPreview} onPreviewEnd={endSpellPreview} />;
         })}
       </div>
     </div>
@@ -752,7 +855,7 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
       {reserveTiles.map((tile, index) => {
         const disabled = !isPickForPlayer || !!tile.hero || reserveCount >= 2;
         const highlightFor = isPickForPlayer ? playerId : null;
-        return <Tile key={tile.id || `${playerId}-reserve-${index}`} tile={tile} onHeroDrop={handleHeroDropToTile} disabled={disabled} highlightFor={highlightFor} onHover={handleTileHover} onUnhover={handleTileUnhover} />;
+        return <Tile key={tile.id || `${playerId}-reserve-${index}`} tile={tile} onHeroDrop={handleHeroDropToTile} disabled={disabled} highlightFor={highlightFor} onHover={handleTileHover} onUnhover={handleTileUnhover} onPreviewStart={startSpellPreview} onPreviewEnd={endSpellPreview} />;
       })}
     </div>
   );
@@ -830,6 +933,8 @@ export default function DraftBoard({ aiDifficulty = null, socket, gameState, loc
 
   return (
     <DndProvider backend={HTML5Backend}>
+      <DraftDragPreview />
+      <DraftSpellPreview preview={spellPreview} boards={{ p1Board: p1Main, p2Board: p2Main, p3Board: p3Main }} gameMode={gameMode} />
       <div className="draft-board-root" style={{ 
         display: 'flex', 
         flexDirection: 'column',

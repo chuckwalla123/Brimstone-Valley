@@ -57,11 +57,18 @@ export default function TowerMode({ onExit }) {
     let unloading = false;
     const markUnloading = () => {
       unloading = true;
+      const activeRun = loadTowerRun();
+      if (activeRun) {
+        activeRun.sessionActive = true;
+        saveTowerRun(activeRun);
+      }
     };
     window.addEventListener('beforeunload', markUnloading);
+    window.addEventListener('pagehide', markUnloading);
 
     return () => {
       window.removeEventListener('beforeunload', markUnloading);
+      window.removeEventListener('pagehide', markUnloading);
       if (!unloading) {
         const activeRun = loadTowerRun();
         if (activeRun) {

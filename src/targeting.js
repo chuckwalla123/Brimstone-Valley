@@ -135,7 +135,7 @@ function indexToVisualGlobalX(index, boardName = 'p1') {
   return col;
 }
 
-function indexToDistancePoint(index, boardName = 'p1') {
+export function indexToDistancePoint(index, boardName = 'p1') {
   const row = indexToVisualRow(index);
   const col = indexToVisualColumn(index);
   if (boardName === 'p3') {
@@ -331,7 +331,7 @@ export function resolveTargets(targetDescriptors = [], casterRef = {}, boards = 
   // Ally/self targets (e.g., Siphon's self-heal) should not make the spell bypass preventSingleTarget.
   const enemyDescriptorsForMulti = (targetDescriptors || []).filter(d => d && d.type !== 'self' && (d.side || 'enemy') === 'enemy');
   const enemyIndependentDescriptors = (enemyDescriptorsForMulti || []).filter(d => d && d.type !== 'lastResolvedTarget');
-  const enemyMultiTargetTypes = ['board','column','adjacent','nearestToLastTarget','projectilePlus1','frontTwoRows','middleRow','backRow','frontmostRowWithHero','backmostRowWithHero','rowWithHighestSumArmor','rowContainingHighestArmor','rowContainingLowestArmor','rowWithMostHeroes','cornerTiles'];
+  const enemyMultiTargetTypes = ['board','column','adjacent','nearestToLastTarget','projectilePlus1','frontTwoRows','middleRow','backRow','frontmostRowWithHero','backmostRowWithHero','rowWithHighestSumArmor','rowContainingHighestArmor','rowContainingLowestArmor','rowWithMostHeroes','gridWithMostHeroes','cornerTiles'];
   const enemyIndependentHasMulti = (enemyIndependentDescriptors && Array.isArray(enemyIndependentDescriptors))
     ? enemyIndependentDescriptors.some(d => enemyMultiTargetTypes.includes(d.type) || (typeof d.max === 'number' && d.max > 1))
     : false;
@@ -447,7 +447,7 @@ export function resolveTargets(targetDescriptors = [], casterRef = {}, boards = 
       const order = getBookOrder(targetSide);
       for (const i of order) {
         const slot = (boardArr || [])[i];
-        if (isOccupiedAndAlive(slot)) out.push({ board: targetSide, index: i });
+        if (isOccupiedAndAlive(slot)) pushToken(targetSide, i, desc);
       }
       continue;
     }
@@ -698,6 +698,7 @@ export function resolveTargets(targetDescriptors = [], casterRef = {}, boards = 
       for (let i = 0; i < (boardArr || []).length; i++) {
         const slot = boardArr[i];
         if (!isOccupiedAndAlive(slot)) continue;
+        if (!isPotentiallyMultiTarget && !bypassTriggers && isProtectedFromSingleTarget(slot)) continue;
         // Skip caster early if excludeSelf is requested (before sorting by distance)
         if (desc && desc.excludeSelf && casterRef && typeof casterRef.index === 'number') {
           if (targetSide === casterBoard && i === casterRef.index) continue;
@@ -905,6 +906,31 @@ export function resolveTargets(targetDescriptors = [], casterRef = {}, boards = 
         const slot = (boardArr || [])[idx];
         if (isOccupiedAndAlive(slot)) out.push({ board: targetSide, index: idx });
       }
+      continue;
+    }
+
+    if (type === 'slowestInBackmostRow') {
+      const targetSide = resolveSide(side) || casterSide;
+      const boardArr = getBoardArr(targetSide) || [];
+      const order = getBookOrder(targetSide);
+      const living = order.filter(idx => isOccupiedAndAlive(boardArr[idx]));
+      if (living.length === 0) continue;
+      const backmostRow = Math.max(...living.map(idx => indexToRow(idx, targetSide)));
+      const candidates = living.filter(idx =>
+        indexToRow(idx, targetSide) === backmostRow &&
+        (isPotentiallyMultiTarget || bypassTriggers || !isProtectedFromSingleTarget(boardArr[idx]))
+      );
+      let chosen = null;
+      let lowestSpeed = Infinity;
+      for (const idx of candidates) {
+        const tile = boardArr[idx];
+        const speed = tile.currentSpeed != null ? tile.currentSpeed : (tile.hero.speed || 0);
+        if (speed < lowestSpeed) {
+          lowestSpeed = speed;
+          chosen = idx;
+        }
+      }
+      if (chosen != null) pushToken(targetSide, chosen, desc);
       continue;
     }
 
@@ -1189,6 +1215,27 @@ export function resolveTargets(targetDescriptors = [], casterRef = {}, boards = 
         const slot = (boardArr || [])[idx];
         if (isOccupiedAndAlive(slot)) out.push({ board: targetSide, index: idx });
       }
+      continue;
+    }
+
+    if (type === 'gridWithMostHeroes') {
+      const targetSide = resolveSide(side) || casterSide;
+      const boardArr = getBoardArr(targetSide) || [];
+      let best = [];
+      // Scan grid origins in book order, preferring the frontmost, then leftmost grid on ties.
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 2; col++) {
+          const indices = [];
+          for (let r = row; r <= row + 1; r++) {
+            for (let c = col; c <= col + 1; c++) {
+              const idx = tileNumberToIndex(r * 3 + c + 1, targetSide);
+              if (isOccupiedAndAlive(boardArr[idx])) indices.push(idx);
+            }
+          }
+          if (indices.length > best.length) best = indices;
+        }
+      }
+      for (const idx of best) pushToken(targetSide, idx, desc);
       continue;
     }
 

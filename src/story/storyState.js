@@ -174,7 +174,7 @@ export function generateRecruitChoices(runState, count = 3) {
   if (!runState) return [];
   const selectedHeroIds = new Set((runState.selectedHeroes || []).map(entry => entry.heroId));
   const availableHeroes = HEROES.filter(
-    hero => hero.draftable !== false && !selectedHeroIds.has(hero.id)
+    hero => (hero.draftable !== false || hero.adventureDraftable === true) && !selectedHeroIds.has(hero.id)
   );
 
   const shuffled = [...availableHeroes].sort(() => Math.random() - 0.5);
@@ -192,7 +192,7 @@ export function getStoryMercenaryChoices(runState, count = 3, excludeHeroIds = [
     ...excludeHeroIds
   ]);
   const availableHeroes = HEROES.filter(
-    hero => hero.draftable !== false && !blockedHeroIds.has(hero.id)
+    hero => (hero.draftable !== false || hero.adventureDraftable === true) && !blockedHeroIds.has(hero.id)
   );
 
   return [...availableHeroes]
@@ -234,7 +234,7 @@ export function recruitHeroToStoryParty(runState, heroId) {
   if (runState.selectedHeroes.some(entry => entry.heroId === heroId)) return runState;
 
   const hero = getHeroById(heroId);
-  if (!hero || hero.draftable === false) return runState;
+  if (!hero || (hero.draftable === false && hero.adventureDraftable !== true)) return runState;
 
   runState.selectedHeroes.push({
     heroId,

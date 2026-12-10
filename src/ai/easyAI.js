@@ -12,7 +12,7 @@ import { getSpellById } from '../spells.js';
 import { getEffectByName } from '../effects.js';
 import { HEROES } from '../heroes.js';
 import { indexToRow, indexToColumn, resolveTargets, columnIndicesForBoard } from '../targeting.js';
-import { evaluateEffectValue } from './effectValue.js';
+import { evaluateDiseaseOnBoard, evaluateEffectValue, getEffectTurns } from './effectValue.js';
 
 const EASY_AI_DEBUG = (() => {
   try {
@@ -125,6 +125,18 @@ const getTileEffects = (tile) => {
   return [];
 };
 
+const getRuntimeSpellPower = (hero, tile) => {
+  if (!hero) return 0;
+  const effects = [
+    ...(Array.isArray(tile?._passives) ? tile._passives : []),
+    ...getTileEffects(tile),
+  ];
+  const effectSpellPower = effects.reduce((total, effect) => (
+    total + (typeof effect?.modifiers?.spellPower === 'number' ? effect.modifiers.spellPower : 0)
+  ), 0);
+  return Number(hero.spellPower || 0) + effectSpellPower;
+};
+
 const createTargetRef = (tile, index, side, reserve = false) => {
   if (!tile || !tile.hero) return null;
   return { hero: tile.hero, tile, index, side, reserve };
@@ -181,18 +193,98 @@ const getEffectScore = (effect) => {
   return score > 0 ? score : 1;
 };
 
-const getAdvancedEffectScore = (effect, targetTile, evaluationOptions = {}) => {
-  return evaluateEffectValue(effect, {
-    useOverrides: evaluationOptions.useEffectEvaluationOverrides !== false,
-    targetArmor: targetTile?.currentArmor ?? targetTile?.hero?.currentArmor ?? targetTile?.hero?.armor,
-  });
+const getEffectStateWithModifiers = (targetTile, effect, modifierDirection) => {
+  const hero = targetTile?.hero;
+  if (!hero) return targetTile;
+  const modifiers = effect?.modifiers || {};
+  const adjustedHero = { ...hero };
+  const adjustedTile = { ...targetTile, hero: adjustedHero };
+  for (const [stat, value] of Object.entries(modifiers)) {
+    if (!Number.isFinite(Number(value))) continue;
+    const tileKey = `current${stat[0].toUpperCase()}${stat.slice(1)}`;
+    const current = Number(targetTile?.[tileKey] ?? hero?.[tileKey] ?? hero?.[stat] ?? 0);
+    const adjusted = current + (Number(value) * modifierDirection);
+    adjustedHero[stat] = adjusted;
+    adjustedHero[tileKey] = adjusted;
+    adjustedTile[tileKey] = adjusted;
+  }
+  return adjustedTile;
 };
 
-const getRemovedEffectValue = (effect, targetTile, evaluationOptions = {}) => {
+const getEquationContext = (effect, targetRef, boards, evaluationOptions, isRemoval) => {
+  if (evaluationOptions.useEffectEvaluationEquations !== true || !targetRef?.tile || !targetRef?.hero) return {};
+  const withoutEffect = isRemoval
+    ? getEffectStateWithModifiers(targetRef.tile, effect, -1)
+    : targetRef.tile;
+  const withEffect = isRemoval
+    ? targetRef.tile
+    : getEffectStateWithModifiers(targetRef.tile, effect, 1);
+  const isP2 = targetRef.board === 'p2';
+  const enemyBoard = isP2 ? boards?.p1Board : boards?.p2Board;
+  const enemyReserve = isP2 ? boards?.p1Reserve : boards?.p2Reserve;
+  const allyBoard = isP2 ? boards?.p2Board : boards?.p1Board;
+  const allyReserve = isP2 ? boards?.p2Reserve : boards?.p1Reserve;
+  const tileIndex = Number(targetRef.index);
+  const tileValue = (tile) => {
+    if (!Number.isInteger(tileIndex) || tileIndex < 0 || !Array.isArray(allyBoard)) return 0;
+    const boardWithTile = [...allyBoard];
+    boardWithTile[tileIndex] = tile;
+    return calculateTileValue(
+      tile.hero,
+      tileIndex,
+      isP2,
+      enemyBoard,
+      enemyReserve,
+      boardWithTile,
+      allyReserve,
+      tile,
+      { ...evaluationOptions, advancedSpellEvaluation: false, useEffectEvaluationEquations: false },
+    );
+  };
+  const currentEcv = calculateEffectiveCombatValue(withoutEffect.hero, withoutEffect);
+  const affectedEcv = calculateEffectiveCombatValue(withEffect.hero, withEffect);
+  const targetExpectedTurns = Math.min(4, currentEcv / 5);
+  const baseContext = {
+    targetExpectedTurns,
+    targetCurrentEcv: currentEcv,
+    targetTileValueBefore: tileValue(withoutEffect),
+    targetHealth: getRuntimeHealth(withoutEffect),
+    targetArmor: Number(withoutEffect.currentArmor ?? withoutEffect.hero?.armor ?? 0),
+  };
+  return effect?.kind === 'debuff'
+    ? {
+      ...baseContext,
+      targetEcvAfterDebuff: affectedEcv,
+      targetTileValueAfterDebuff: tileValue(withEffect),
+    }
+    : {
+      ...baseContext,
+      targetEcvAfterBuff: affectedEcv,
+      targetTileValueAfterBuff: tileValue(withEffect),
+    };
+};
+
+const getAdvancedEffectScore = (effect, targetRef, boards, evaluationOptions = {}, isRemoval = false) => {
+  const resolved = typeof effect === 'string' ? getEffectByName(effect) : effect;
+  const targetTile = targetRef?.tile || targetRef;
+  const value = evaluateEffectValue(resolved, {
+    useOverrides: evaluationOptions.useEffectEvaluationOverrides !== false,
+    targetArmor: targetTile?.currentArmor ?? targetTile?.hero?.currentArmor ?? targetTile?.hero?.armor,
+    targetHealth: getRuntimeHealth(targetTile),
+    targetTurns: resolved?.pulse?.derivedFrom === 'armor' ? 3 : undefined,
+    useEquations: evaluationOptions.useEffectEvaluationEquations === true,
+    ...getEquationContext(resolved, targetRef?.tile ? targetRef : null, boards, evaluationOptions, isRemoval),
+  });
+  return resolved?.pulse?.derivedFrom === 'armor'
+    ? Math.min(value, getRuntimeHealth(targetTile))
+    : value;
+};
+
+const getRemovedEffectValue = (effect, targetRef, boards, evaluationOptions = {}) => {
   const resolved = typeof effect === 'string' ? getEffectByName(effect) : effect;
   return Math.max(
     getEffectScore(resolved),
-    getAdvancedEffectScore(resolved, targetTile, evaluationOptions),
+    getAdvancedEffectScore(resolved, targetRef, boards, evaluationOptions, true),
   );
 };
 
@@ -234,7 +326,7 @@ const estimateIncomingDamagePerTurn = (hero, tileIndex, isP2, enemyBoard = [], e
 };
 
 // Splits incoming pressure into direct damage and one-time effect value.
-function estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard = [], enemyReserve = [], allyBoard = [], allyReserve = [], runtimeTile = null) {
+function estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard = [], enemyReserve = [], allyBoard = [], allyReserve = [], runtimeTile = null, evaluationOptions = {}) {
   const threat = { damage: 0, effects: 0 };
   if (!hero) return threat;
   if (tileIndex < 0) return threat; // reserve tiles are untargetable
@@ -275,9 +367,7 @@ function estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard = [], enemyRes
     const spell = getSpellById(spellId);
     if (!spell || !spell.spec) return;
 
-    const casterSpellPower = (enemyTile && typeof enemyTile.currentSpellPower === 'number')
-      ? Number(enemyTile.currentSpellPower)
-      : (typeof enemyHero.spellPower === 'number' ? Number(enemyHero.spellPower) : 0);
+    const casterSpellPower = getRuntimeSpellPower(enemyHero, enemyTile);
 
     const targets = resolveTargets(
       spell.spec.targets || [],
@@ -287,8 +377,65 @@ function estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard = [], enemyRes
       { bypassTriggers: !!(spell.spec.post && spell.spec.post.bypassTriggers) }
     );
 
-    const isTargeted = targets.some(t => t && t.board === targetSide && t.index === tileIndex);
-    if (!isTargeted) return;
+    const targetHits = targets.filter(t => t && t.board === targetSide && t.index === tileIndex).length;
+    const secondarySpec = evaluationOptions.advancedSpellEvaluation === true
+      ? spell.spec.post?.conditionalSecondaryOnWouldKill?.secondarySpec
+      : null;
+    if (secondarySpec) {
+      const damageByTarget = new Map();
+      const targetGroups = getResolvedTargetGroups(
+        spell.spec.targets || [],
+        { boardName: enemySide, index: enemyIdx, tile: enemyTile },
+        boards,
+        { bypassTriggers: !!spell.spec.post?.bypassTriggers },
+      );
+      let wouldKill = false;
+      targetGroups.forEach((group, descriptorIndex) => {
+        const extra = spell.spec.perTargetExtras?.[descriptorIndex] || {};
+        const action = extra.action === undefined ? 'formula' : extra.action;
+        if (action !== 'formula' && action !== 'damage') return;
+        group.forEach(token => {
+          const targetRef = getTargetReference(boards, token);
+          if (!targetRef) return;
+          const formula = spell.spec.formula || {};
+          if (action === 'formula' && !['attackPower', 'damage', 'roll'].includes(formula.type)) return;
+          const damage = action === 'damage'
+            ? Number(extra.value || 0)
+            : getSpecialFormulaValue(formula, enemyTile, targetRef, targets.length, casterSpellPower, enemyHero);
+          const armor = Number(targetRef.tile.currentArmor ?? targetRef.hero.currentArmor ?? targetRef.hero.armor ?? 0);
+          const effectiveDamage = getArmorAdjustedDamage(
+            { ...formula, ignoreArmor: extra.ignoreArmor ?? formula.ignoreArmor },
+            damage,
+            armor,
+          );
+          const key = `${token.board}:${token.index}`;
+          const cumulativeDamage = (damageByTarget.get(key) || 0) + effectiveDamage;
+          damageByTarget.set(key, cumulativeDamage);
+          if (cumulativeDamage >= getRuntimeHealth(targetRef.tile) && !hasPendingDeathPrevention(targetRef.tile)) {
+            wouldKill = true;
+          }
+        });
+      });
+      if (wouldKill) {
+        const secondaryTargets = resolveTargets(
+          secondarySpec.targets || [],
+          { boardName: enemySide, index: enemyIdx, tile: enemyTile },
+          boards,
+          null,
+          { bypassTriggers: !!secondarySpec.post?.bypassTriggers },
+        );
+        const secondaryHits = secondaryTargets.filter(t => t && t.board === targetSide && t.index === tileIndex).length;
+        const secondaryFormula = secondarySpec.formula || {};
+        if (secondaryHits && ['attackPower', 'damage', 'roll'].includes(secondaryFormula.type)) {
+          const targetRef = createTargetRef(allyBoardSim[tileIndex], tileIndex, targetSide);
+          const damage = getSpecialFormulaValue(
+            secondaryFormula, enemyTile, targetRef, secondaryTargets.length, casterSpellPower, enemyHero,
+          );
+          threat.damage += secondaryHits * getArmorAdjustedDamage(secondaryFormula, damage, heroArmor);
+        }
+      }
+    }
+    if (!targetHits) return;
 
     const formula = spell.spec.formula || {};
     const targetRef = createTargetRef(allyBoardSim[tileIndex], tileIndex, targetSide);
@@ -307,7 +454,7 @@ function estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard = [], enemyRes
 
     if (formula.type === 'attackPower' || formula.type === 'damage' || formula.type === 'roll') {
       const effectiveDamage = getArmorAdjustedDamage(formula, baseValue, heroArmor);
-      threat.damage += effectiveDamage;
+      threat.damage += effectiveDamage * (evaluationOptions.advancedSpellEvaluation === true ? targetHits : 1);
     }
 
     const effects = spell.spec.effects || [];
@@ -391,6 +538,40 @@ const estimateIncomingAllyEnergyPerTurn = (
 };
 
 const getRuntimeHealth = (tile) => Number(tile?.currentHealth ?? tile?.hero?.currentHealth ?? tile?.hero?.health ?? 0);
+const getRuntimeSpeed = (hero, tile) => Math.max(0, Number(tile?.currentSpeed ?? hero?.currentSpeed ?? hero?.speed ?? 0));
+const getRuntimeEnergy = (hero, tile) => Math.max(0, Number(tile?.currentEnergy ?? hero?.currentEnergy ?? hero?.energy ?? 0));
+
+const getActivePulseEffectProjection = (
+  hero,
+  tile,
+  tileIndex,
+  isP2,
+  enemyBoard,
+  enemyReserve,
+  allyBoard,
+  allyReserve,
+  evaluationOptions,
+) => {
+  if (!tile || !hero) return 0;
+  const boards = isP2
+    ? { p1Board: enemyBoard, p2Board: allyBoard, p1Reserve: enemyReserve, p2Reserve: allyReserve }
+    : { p1Board: allyBoard, p2Board: enemyBoard, p1Reserve: allyReserve, p2Reserve: enemyReserve };
+  const targetRef = { hero, tile, index: tileIndex, board: isP2 ? 'p2' : 'p1', reserve: tileIndex < 0 };
+
+  return getTileEffects(tile).reduce((projection, effect) => {
+    if (effect?.pulse?.type !== 'damage' && effect?.pulse?.type !== 'heal') return projection;
+    const value = getAdvancedEffectScore(effect, targetRef, boards, evaluationOptions);
+    return projection + (effect.pulse.type === 'damage' ? -value : value);
+  }, 0);
+};
+const hasPendingDeathPrevention = (tile) => {
+  const passives = Array.isArray(tile?._passives) ? tile._passives : (tile?.hero?.passives || []);
+  return passives.some(passive =>
+    (['Undying Rage', 'UndyingRage'].includes(passive?.name) && !passive._used)
+    || (['Regeloop', 'RegelOOP', 'REGLOOP'].includes(passive?.name)
+      && (passive._uses == null || Number(passive._uses) < 3))
+  ) || !!(tile?.hero?._towerPhoenix && !tile.hero._towerPhoenixUsed);
+};
 const REVIVE_NO_CORPSE_DISCOUNT = 0.25;
 
 const getResolvedTargetGroups = (targets, casterRef, boards, options) => {
@@ -508,6 +689,7 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
   let totalImpact = 0;
   let conditionalSecondaryTriggered = false;
   let reviveEvaluated = false;
+  const damageByTarget = new Map();
 
   targetGroups.forEach((group, descriptorIndex) => {
     const extra = spec.perTargetExtras?.[descriptorIndex] || {};
@@ -535,8 +717,7 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
         totalImpact += estimateSummonedHeroValue(revivedHero, targetRef, boards);
         return;
       }
-      if (post.removeCorpse && !isCorpse) return;
-
+      if (!useAdvancedSpellEvaluation && post.removeCorpse && !isCorpse) return;
       const action = extra.action === undefined ? 'formula' : extra.action;
       if (action === 'damage' || (action === 'formula' && isEligible && formula.type !== 'heal' && formula.type !== 'healPower')) {
         let damage = action === 'damage'
@@ -571,8 +752,13 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
         totalImpact += damagesOwnSide
           ? -Math.min(effectiveDamage, Math.max(0, getRuntimeHealth(targetRef.tile)))
           : effectiveDamage;
-        if (useAdvancedSpellEvaluation && post.conditionalSecondaryOnWouldKill && effectiveDamage >= getRuntimeHealth(targetRef.tile)) {
-          conditionalSecondaryTriggered = true;
+        if (useAdvancedSpellEvaluation && post.conditionalSecondaryOnWouldKill) {
+          const targetKey = `${targetRef.board}:${targetRef.index}`;
+          const cumulativeDamage = (damageByTarget.get(targetKey) || 0) + effectiveDamage;
+          damageByTarget.set(targetKey, cumulativeDamage);
+          if (cumulativeDamage >= getRuntimeHealth(targetRef.tile) && !hasPendingDeathPrevention(targetRef.tile)) {
+            conditionalSecondaryTriggered = true;
+          }
         }
       } else if (action === 'formula' && isEligible && (formula.type === 'heal' || formula.type === 'healPower')) {
         const healing = getSpecialFormulaValue(formula, casterTile, targetRef, resolvedTargetCount, casterSpellPower, runtimeCasterHero);
@@ -583,7 +769,7 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
       if (isEligible) {
         totalImpact += effects.reduce(
           (sum, effect) => sum + (useAdvancedSpellEvaluation
-            ? getAdvancedEffectScore(effect, targetRef.tile, evaluationOptions)
+            ? getAdvancedAppliedEffectScore(effect, targetRef, boards, evaluationOptions)
             : getEffectScore(effect)),
           0,
         );
@@ -591,20 +777,29 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
       if (post.removeTopDebuff && targetHasDebuff) {
         const removed = targetEffects.find(effect => effect?.kind === 'debuff');
         totalImpact += useAdvancedSpellEvaluation
-          ? getRemovedEffectValue(removed, targetRef.tile, evaluationOptions)
+          ? getRemovedEffectValue(removed, targetRef, boards, evaluationOptions)
           : getEffectScore(removed);
       }
-      if (post.removeTopPositiveEffect) {
+      if (post.removeTopPositiveEffect || post.stealTopPositiveEffectToCaster) {
         const removed = targetEffects.find(effect => effect?.kind === 'buff');
-        totalImpact += useAdvancedSpellEvaluation
-          ? getRemovedEffectValue(removed, targetRef.tile, evaluationOptions)
+        const removedValue = useAdvancedSpellEvaluation
+          ? getRemovedEffectValue(removed, targetRef, boards, evaluationOptions)
           : getEffectScore(removed);
+        totalImpact += removedValue;
+        if (post.stealTopPositiveEffectToCaster && removed && useAdvancedSpellEvaluation) {
+          totalImpact += getAdvancedEffectScore(
+            removed,
+            { hero, tile: casterTile, index: tileIndex, board: boardSide },
+            boards,
+            evaluationOptions,
+          );
+        }
       }
       if (post.removeTopEffectByName?.name) {
         const removedEffect = targetEffects.find(effect => effect?.name === post.removeTopEffectByName.name);
         if (removedEffect) {
           totalImpact += useAdvancedSpellEvaluation
-            ? getRemovedEffectValue(removedEffect, targetRef.tile, evaluationOptions)
+            ? getRemovedEffectValue(removedEffect, targetRef, boards, evaluationOptions)
             : getEffectScore(removedEffect);
           const onRemoved = post.removeTopEffectByName.onRemoved || {};
           if (onRemoved.damageTargetAttackPower) {
@@ -677,6 +872,39 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
 
   return totalImpact;
 }
+
+const getAdvancedAppliedEffectScore = (effect, targetRef, boards, evaluationOptions) => {
+  const resolved = typeof effect === 'string' ? getEffectByName(effect) : effect;
+  if (resolved?.name === 'Disease') return evaluateDiseaseOnBoard(resolved, targetRef, boards);
+  const spec = resolved?.spellSpec;
+  const formula = spec?.formula;
+  if (evaluationOptions.useEffectEvaluationOverrides !== false
+    || resolved?.kind !== 'buff' || resolved.trigger !== 'onRoundStart'
+    || !['attackPower', 'damage', 'roll'].includes(formula?.type)
+    || !(spec.targets || []).every(target => target?.side === 'enemy')
+    || spec.effects?.length || spec.post) {
+    return getAdvancedEffectScore(effect, targetRef, boards, evaluationOptions);
+  }
+
+  const casterSide = targetRef.board;
+  const casterTile = targetRef.tile;
+  const targets = resolveTargets(
+    spec.targets || [],
+    { boardName: casterSide, index: targetRef.index, tile: casterTile },
+    boards,
+    null,
+    { bypassTriggers: !!spec.post?.bypassTriggers },
+  );
+  const spellPower = getRuntimeSpellPower(targetRef.hero, casterTile);
+  const damage = targets.reduce((sum, token) => {
+    const victim = getTargetReference(boards, token);
+    if (!victim) return sum;
+    const raw = getSpecialFormulaValue(formula, casterTile, victim, targets.length, spellPower, targetRef.hero);
+    const armor = Number(victim.tile.currentArmor ?? victim.hero.currentArmor ?? victim.hero.armor ?? 0);
+    return sum + getArmorAdjustedDamage(formula, raw, armor);
+  }, 0);
+  return damage * getEffectTurns(resolved.duration);
+};
 
 function estimateLegacySpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserve = [], allyBoard = [], allyReserve = [], casterSpellPower = 0, hero = null, slotKey = null) {
   if (!spell || !spell.spec) return 0;
@@ -1403,7 +1631,7 @@ function calculateTileValue(hero, tileIndex, isP2, enemyBoard = [], enemyReserve
   else if (row === 1) activeRow = 'middle';
   else if (row === 2) activeRow = 'back';
   
-  const speed = hero.speed || 1;
+  const speed = getRuntimeSpeed(hero, tile);
   let totalSpellValue = 0;
 
   const allyBoardSim = [...(allyBoard || [])];
@@ -1451,9 +1679,7 @@ function calculateTileValue(hero, tileIndex, isP2, enemyBoard = [], enemyReserve
     const cost = spellData.cost || 1;
 
     // Simulate casting from this specific position
-    const casterSpellPower = (tile && typeof tile.currentSpellPower === 'number')
-      ? Number(tile.currentSpellPower)
-      : (typeof hero.spellPower === 'number' ? Number(hero.spellPower) : 0);
+    const casterSpellPower = getRuntimeSpellPower(hero, tile);
 
     const spellImpact = estimateSpellValue(
       spell,
@@ -1472,8 +1698,8 @@ function calculateTileValue(hero, tileIndex, isP2, enemyBoard = [], enemyReserve
     // Compute per-turn impact: (spell damage per cast) × (speed / cost)
     // Clamp by current energy and remaining casts when runtime state is available.
     let perTurnImpact = spellImpact * (speed / cost);
-    const currentEnergy = (tile && typeof tile.currentEnergy === 'number')
-      ? Number(tile.currentEnergy) + speed + incomingAllyEnergy
+    const currentEnergy = tile
+      ? getRuntimeEnergy(hero, tile) + speed + incomingAllyEnergy
       : null;
     if (cost > 0 && castsRemaining != null) {
       let castsThisTurn = Number(castsRemaining);
@@ -1527,16 +1753,32 @@ function calculateHeroPoints(hero, tileIndex, isP2, enemyBoard = [], enemyReserv
   // Runtime health/armor live on the tile; the hero object only carries base stats.
   const ecv = calculateEffectiveCombatValue(hero, advanced ? tile : null);
   const tileValue = calculateTileValue(hero, tileIndex, isP2, enemyBoard, enemyReserve, allyBoard, allyReserve, tile, evaluationOptions);
-  const reservePenalty = tileIndex < 0 ? 50 : 0;
+  const reservePenalty = tileIndex < 0
+    ? Number(evaluationOptions.reservePenalty ?? 50)
+    : 0;
 
   if (advanced) {
-    const threat = estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard, enemyReserve, allyBoard, allyReserve, tile);
+    const threat = estimateIncomingThreat(hero, tileIndex, isP2, enemyBoard, enemyReserve, allyBoard, allyReserve, tile, evaluationOptions);
+    const activeEffectProjection = getActivePulseEffectProjection(
+      hero,
+      tile,
+      tileIndex,
+      isP2,
+      enemyBoard,
+      enemyReserve,
+      allyBoard,
+      allyReserve,
+      evaluationOptions,
+    );
+    const threatMultiplier = evaluationOptions.threatMultiplier ?? 1;
+    const damageThreat = threat.damage * threatMultiplier;
+    const effectThreat = threat.effects * threatMultiplier;
     // A hero cannot lose more than its own value: under lethal pressure its lifetime shrinks instead of
     // the penalty growing without bound, and one-time effect value is not multiplied by lifetime.
-    const lifetime = ecv / Math.max(4, threat.damage);
-    const damagePenalty = threat.damage * lifetime;
-    const effectPenalty = threat.effects * Math.min(1, lifetime);
-    return ecv + tileValue * lifetime - damagePenalty - effectPenalty - reservePenalty;
+    const lifetime = ecv / Math.max(4, damageThreat);
+    const damagePenalty = damageThreat * lifetime;
+    const effectPenalty = effectThreat * Math.min(1, lifetime);
+    return ecv + tileValue * lifetime - damagePenalty - effectPenalty + activeEffectProjection - reservePenalty;
   }
 
   const incomingDamage = estimateIncomingDamagePerTurn(hero, tileIndex, isP2, enemyBoard, enemyReserve, allyBoard, allyReserve);
@@ -1583,7 +1825,7 @@ export const makeBanDecision = (availableHeroes) => {
  * @param {Object} boardState - Object with { p2Main, p2Reserve, p1Main, p1Reserve }
  * @returns {Object} { hero, slotIndex, slotType } or null if no valid pick
  */
-export const makePickDecision = (availableHeroes, boardState) => {
+export const makePickDecision = (availableHeroes, boardState, evaluationOptions = {}) => {
   if (!availableHeroes || availableHeroes.length === 0) return null;
   if (!boardState) return null;
   
@@ -1629,7 +1871,7 @@ export const makePickDecision = (availableHeroes, boardState) => {
     validSlots.forEach(slot => {
       try {
         const tileIndex = slot.type === 'main' ? slot.index : -1 - slot.index;
-        const points = calculateHeroPoints(hero, tileIndex, true, enemyBoardFull, enemyReserve, allyBoardFull, allyReserve);
+        const points = calculateHeroPoints(hero, tileIndex, true, enemyBoardFull, enemyReserve, allyBoardFull, allyReserve, null, evaluationOptions);
         
         if (typeof points !== 'number' || isNaN(points)) {
           console.error(`[EasyAI Draft] Invalid points for ${hero.name || hero.id} at ${slot.type}[${slot.index}]:`, points);

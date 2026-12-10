@@ -3,11 +3,14 @@ import { getEffectByName } from '../../effects.js';
 import { indexToRow, columnIndicesForBoard } from '../../targeting.js';
 import { deepClone } from '../../../shared/gameLogic.js';
 import { evaluateHeroPointsWithOptions } from '../easyAI.js';
-import { evaluateEffectValue } from '../effectValue.js';
+import { evaluateDiseaseOnBoard, evaluateEffectValue } from '../effectValue.js';
 
 export const EASY_AI_PLUS_EVALUATION_OPTIONS = Object.freeze({
   advancedSpellEvaluation: true,
   useEffectEvaluationOverrides: false,
+  useEffectEvaluationEquations: true,
+  reservePenalty: 75,
+  threatMultiplier: 0.75,
 });
 
 const countsTowardMainLimit = (tile) => !!(tile && tile.hero && !tile._dead && !tile._revivedExtra && tile.hero.isMinion !== true);
@@ -78,6 +81,7 @@ const getTargetCoverage = (targets = []) => {
       case 'rowContainingLowestArmor':
       case 'rowWithHighestSumArmor':
       case 'rowWithMostHeroes':
+      case 'gridWithMostHeroes':
       case 'cornerTiles':
         coverage = Math.max(coverage, 1.8);
         break;
@@ -156,7 +160,8 @@ const buildHeroProfile = (hero, rowKey = 'all') => {
     effects.forEach((effect) => {
       const resolved = typeof effect === 'string' ? getEffectByName(effect) : effect;
       if (!resolved?.name) return;
-      const effectUnitValue = estimateEffectValue(resolved);
+      // Target-dependent damage is already evaluated against actual targets in board advantage.
+      const effectUnitValue = resolved.pulse?.derivedFrom === 'armor' ? 0 : estimateEffectValue(resolved);
       profile.producerTags.add(resolved.name);
       if (resolved.kind === 'debuff') {
         profile.producerTags.add('enemy-debuff');
@@ -238,13 +243,19 @@ const getRosterProfiles = (tiles = [], mainCount = Infinity, side = 'p2') => til
       : scaleProfile(getHeroProfile(tile.hero), RESERVE_PROFILE_WEIGHT),
   }));
 
-const getActiveEffectStats = (tiles = [], kind) => {
+const getActiveEffectStats = (tiles = [], kind, boardContext = null) => {
   let total = 0;
   let max = 0;
-  tiles.filter(isAliveTile).forEach((tile) => {
+  tiles.forEach((tile, index) => {
+    if (!isAliveTile(tile)) return;
     getTileEffects(tile).forEach((effect) => {
       if (!effect || effect.kind !== kind) return;
-      const value = estimateEffectValue(effect);
+      const value = effect.name === 'Disease' && boardContext
+        ? evaluateDiseaseOnBoard(effect, { board: boardContext.side, index, tile }, boardContext.boards)
+        : evaluateEffectValue(effect, {
+          useOverrides: false,
+          targetArmor: tile.currentArmor ?? tile.hero?.currentArmor ?? tile.hero?.armor,
+        });
       total += value;
       max = Math.max(max, value);
     });
@@ -318,6 +329,28 @@ export const evaluateEasyAIPlusBoardAdvantage = (p2Main, p2Reserve, p1Main, p1Re
     }
   });
 
+  const boards = { p1Board: p1Main || [], p2Board: p2Main || [] };
+  const activeDiseaseValue = (board, side) => (board || []).reduce((total, tile, index) => {
+    if (!isAliveTile(tile)) return total;
+    return total + getTileEffects(tile).reduce((sum, effect) => (
+      sum + (effect?.name === 'Disease' ? evaluateDiseaseOnBoard(effect, { board: side, index, tile }, boards) : 0)
+    ), 0);
+  }, 0);
+  p2Score += activeDiseaseValue(p2Main, 'p2');
+  p1Score += activeDiseaseValue(p1Main, 'p1');
+
+  const corpseCount = [...(p1Main || []), ...(p2Main || [])]
+    .filter(tile => tile?.hero && tile._dead).length;
+  const hasCannibalize = board => (board || []).some(tile => isAliveTile(tile)
+    && (typeof tile.currentHealth !== 'number' || tile.currentHealth > 0)
+    && (tile._passives || tile.hero.passives || []).some(passive => passive?.name === 'Cannibalize'));
+  const p2Cannibalize = hasCannibalize(p2Main);
+  const p1Cannibalize = hasCannibalize(p1Main);
+  if (p2Cannibalize !== p1Cannibalize) {
+    if (p2Cannibalize) p2Score += corpseCount;
+    else p1Score += corpseCount;
+  }
+
   return p2Score - p1Score;
 };
 
@@ -333,8 +366,13 @@ export const evaluateEasyAIPlusEffectMatchup = (allyTiles, enemyTiles, layout = 
   const allyMaxDebuffValue = allyProfiles.reduce((max, profile) => Math.max(max, profile.maxDebuffValue || 0), 0);
 
   // Buff stripping is only valuable against buffs that are actually on the board right now.
-  const allyActiveBuffs = getActiveEffectStats(allyTiles.slice(0, layout.allyMainCount ?? allyTiles.length), 'buff');
-  const enemyActiveBuffs = getActiveEffectStats(enemyTiles.slice(0, layout.enemyMainCount ?? enemyTiles.length), 'buff');
+  const allyMain = allyTiles.slice(0, layout.allyMainCount ?? allyTiles.length);
+  const enemyMain = enemyTiles.slice(0, layout.enemyMainCount ?? enemyTiles.length);
+  const allySide = layout.allySide || 'p2';
+  const enemySide = layout.enemySide || 'p1';
+  const boards = { [`${allySide}Board`]: allyMain, [`${enemySide}Board`]: enemyMain };
+  const allyActiveBuffs = getActiveEffectStats(allyMain, 'buff', { side: allySide, boards });
+  const enemyActiveBuffs = getActiveEffectStats(enemyMain, 'buff', { side: enemySide, boards });
 
   // Cleanse only pays off against debuffs that exist on the board now; with none, keep a small
   // anticipatory credit so a cleanser is not valued like a dead slot against a debuff-heavy opponent.
@@ -417,9 +455,9 @@ export const evaluateEasyAIPlusSetupScore = (p2Main, p2Reserve, p1Main, p1Reserv
       // Cleanse needs a debuffed ally to do anything this turn.
       const allyHasDebuff = allyRoster.some(allyTile => getTileEffects(allyTile).some(effect => effect?.kind === 'debuff'));
       score += allyHasDebuff ? 2 : -2;
-    } else if (activeTag && allyProducerTags.has(activeTag)) {
+    } else if (activeTag !== 'corpse' && activeTag && allyProducerTags.has(activeTag)) {
       score += 2;
-    } else if (activeTag) {
+    } else if (activeTag && activeTag !== 'corpse') {
       score -= 2;
     }
   });
@@ -429,7 +467,7 @@ export const evaluateEasyAIPlusSetupScore = (p2Main, p2Reserve, p1Main, p1Reserv
     const activeSpell = getActiveSpell(tile.hero, index, 'p1');
     const spec = activeSpell?.spec || {};
     const post = spec.post || {};
-    if (post.onlyApplyIfHasDebuff || post.removeTopPositiveEffect || post.removeTopEffectByName || post.removeCorpse) {
+    if (post.onlyApplyIfHasDebuff || post.removeTopPositiveEffect || post.removeTopEffectByName) {
       score -= 1.25;
     }
   });
@@ -538,7 +576,7 @@ const isLegalMove = (sourceId, destinationId, p2Board, p2ReserveBoard) => {
   return true;
 };
 
-const compareMovesDeterministically = (left, right) => {
+export const compareMovesDeterministically = (left, right) => {
   if (right.totalScore !== left.totalScore) return right.totalScore - left.totalScore;
   if (right.delta !== left.delta) return right.delta - left.delta;
   if (right.effectScore !== left.effectScore) return right.effectScore - left.effectScore;

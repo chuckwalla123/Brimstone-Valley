@@ -318,6 +318,11 @@ button:focus-visible {
   border-color: #66bb6a;
 }
 
+.db-tile-selected {
+  box-shadow: 0 0 0 4px rgba(240, 191, 91, 0.45);
+  border-color: #f0bf5b;
+}
+
 /* Grey out eliminated boards in FFA3 */
 .db-board-eliminated {
   opacity: 0.45;

@@ -30,7 +30,7 @@ const AUGMENT_ID_MIGRATIONS = {
 };
 
 function buildEnemyDraftPool() {
-  return HEROES.filter(hero => hero && hero.id && hero.isMinion !== true && hero.draftable !== false);
+  return HEROES.filter(hero => hero && hero.id && hero.isMinion !== true && (hero.draftable !== false || hero.adventureDraftable === true));
 }
 
 function stripTowerRuntimeState(hero) {
@@ -542,7 +542,7 @@ export function getRecruitChoices(runState, count = 3) {
       .filter(Boolean);
   }
   const selectedIds = new Set((runState.selectedHeroes || []).map(h => h.heroId));
-  const pool = HEROES.filter(h => h.draftable !== false && !selectedIds.has(h.id));
+  const pool = HEROES.filter(h => (h.draftable !== false || h.adventureDraftable === true) && !selectedIds.has(h.id));
   const shuffled = [...pool].sort(() => Math.random() - 0.5);
   const choices = shuffled.slice(0, Math.min(count, shuffled.length));
   if (runState) {

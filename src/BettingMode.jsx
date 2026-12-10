@@ -1,6 +1,85 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import BattlePhase from './BattlePhase';
+import { HEROES } from './heroes';
 import getAssetPath from './utils/assetPath';
+
+const HERO_BY_ID = new Map(HEROES.map((hero) => [hero.id, hero]));
+
+function hydrateBattleWireHero(hero) {
+  if (!hero || typeof hero !== 'object') return hero;
+  const baseHero = HERO_BY_ID.get(hero.id);
+  return baseHero ? { ...baseHero, ...hero } : hero;
+}
+
+function hydrateBattleWireBoard(board) {
+  if (!Array.isArray(board)) return [];
+  return board.map((tile) => (
+    tile && tile.hero ? { ...tile, hero: hydrateBattleWireHero(tile.hero) } : tile
+  ));
+}
+
+function hydrateBattleWireState(state) {
+  if (!state || typeof state !== 'object') return state;
+  return {
+    ...state,
+    p1Main: hydrateBattleWireBoard(state.p1Main),
+    p2Main: hydrateBattleWireBoard(state.p2Main),
+    p1Reserve: hydrateBattleWireBoard(state.p1Reserve),
+    p2Reserve: hydrateBattleWireBoard(state.p2Reserve)
+  };
+}
+
+function mergeBattleWireState(previousState, delta) {
+  if (!previousState || !delta || typeof delta !== 'object') return null;
+  const nextState = { ...previousState };
+  const boardChanges = delta.boards && typeof delta.boards === 'object' ? delta.boards : {};
+  Object.entries(boardChanges).forEach(([boardKey, changes]) => {
+    if (!Array.isArray(changes)) return;
+    const board = Array.isArray(nextState[boardKey]) ? [...nextState[boardKey]] : [];
+    changes.forEach(([index, tile]) => {
+      if (!Number.isInteger(index) || index < 0) return;
+      board[index] = tile && tile.hero
+        ? { ...tile, hero: hydrateBattleWireHero(tile.hero) }
+        : tile;
+    });
+    nextState[boardKey] = board;
+  });
+  ['priorityPlayer', 'phase', 'roundNumber'].forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(delta, key)) {
+      nextState[key] = delta[key];
+    }
+  });
+  if (Object.prototype.hasOwnProperty.call(delta, 'movementPhase')) {
+    if (delta.movementPhase == null) delete nextState.movementPhase;
+    else nextState.movementPhase = delta.movementPhase;
+  }
+  return nextState;
+}
+
+function hydrateBettingStep(step, previousState) {
+  if (!step || typeof step !== 'object') return step;
+  if (step.state) {
+    return { ...step, state: hydrateBattleWireState(step.state) };
+  }
+  if (!step.stateDelta) return step;
+  const state = mergeBattleWireState(previousState, step.stateDelta);
+  return state ? { ...step, state } : null;
+}
+
+function hydrateBettingLobbyState(state) {
+  if (!state?.battle) return state;
+  return {
+    ...state,
+    battle: {
+      ...state.battle,
+      p1Main: hydrateBattleWireBoard(state.battle.p1Main),
+      p2Main: hydrateBattleWireBoard(state.battle.p2Main),
+      p1Reserve: hydrateBattleWireBoard(state.battle.p1Reserve),
+      p2Reserve: hydrateBattleWireBoard(state.battle.p2Reserve),
+      liveState: hydrateBattleWireState(state.battle.liveState)
+    }
+  };
+}
 
 function countdownText(deadlineTs, nowMs = Date.now()) {
   if (!deadlineTs) return '00:00';
@@ -135,6 +214,7 @@ export default function BettingMode({ socket, onExit }) {
   const battleStepActivityAtRef = React.useRef(0);
   const battleSocketHandlerMapRef = React.useRef(new Map());
   const latestBattleSnapshotSeqRef = React.useRef(0);
+  const battleWireStateRef = React.useRef(null);
 
   useEffect(() => {
     const tick = setInterval(() => setNowMs(Date.now()), 500);
@@ -164,36 +244,41 @@ export default function BettingMode({ socket, onExit }) {
     setIsSocketConnected(!!socket.connected);
 
     const onLobbyState = (payload) => {
-      if (payload && Number.isFinite(Number(payload.serverNowTs))) {
-        setServerTimeOffsetMs(Number(payload.serverNowTs) - Date.now());
+      const hydratedPayload = hydrateBettingLobbyState(payload);
+      if (hydratedPayload && Number.isFinite(Number(hydratedPayload.serverNowTs))) {
+        setServerTimeOffsetMs(Number(hydratedPayload.serverNowTs) - Date.now());
       }
-      const lobbyRound = Number(payload?.currentRound || 0);
-      const nextLiveState = payload?.battle?.liveState || null;
+      const lobbyRound = Number(hydratedPayload?.currentRound || 0);
+      const nextLiveState = hydratedPayload?.battle?.liveState || null;
       const nextLiveRound = getBattleSnapshotRound(nextLiveState);
       const nextLiveSeq = getBattleSnapshotSeq(nextLiveState);
-      if (payload?.phase === 'battle' && nextLiveState && nextLiveRound === lobbyRound && nextLiveSeq >= Number(latestBattleSnapshotSeqRef.current || 0)) {
+      if (hydratedPayload?.phase === 'battle' && nextLiveState && nextLiveRound === lobbyRound && nextLiveSeq >= Number(latestBattleSnapshotSeqRef.current || 0)) {
         latestBattleSnapshotSeqRef.current = nextLiveSeq;
         battleStepActivityAtRef.current = Date.now();
+        battleWireStateRef.current = nextLiveState;
         setLiveBattleState(nextLiveState);
-      } else if (payload?.phase !== 'battle') {
+      } else if (hydratedPayload?.phase !== 'battle') {
+        battleWireStateRef.current = null;
         setLiveBattleState(null);
       }
-      setLobbyState(payload || null);
+      setLobbyState(hydratedPayload || null);
       setStatus('');
     };
     const onBattleState = (payload) => {
-      if (!payload || typeof payload !== 'object') return;
+      const hydratedPayload = hydrateBattleWireState(payload);
+      if (!hydratedPayload || typeof hydratedPayload !== 'object') return;
       const activeRound = Number(currentRoundRef.current || 0);
-      const payloadRound = getBattleSnapshotRound(payload);
+      const payloadRound = getBattleSnapshotRound(hydratedPayload);
       if (activeRound > 0 && payloadRound > 0 && payloadRound !== activeRound) return;
-      const payloadSeq = getBattleSnapshotSeq(payload);
-      if (payload.forceSync) {
-        syncedBattleSeqRef.current = Math.max(syncedBattleSeqRef.current, Number(payload?.seq || 0));
+      const payloadSeq = getBattleSnapshotSeq(hydratedPayload);
+      if (hydratedPayload.forceSync) {
+        syncedBattleSeqRef.current = Math.max(syncedBattleSeqRef.current, Number(hydratedPayload?.seq || 0));
         latestBattleSnapshotSeqRef.current = Math.max(latestBattleSnapshotSeqRef.current, payloadSeq);
         battleStepActivityAtRef.current = Date.now();
-        setLiveBattleState(payload);
-        if (Number(payload?.seq || 0) > 0) {
-          socket.emit('bettingBattleStepAck', { seq: Number(payload.seq) });
+        battleWireStateRef.current = hydratedPayload;
+        setLiveBattleState(hydratedPayload);
+        if (Number(hydratedPayload?.seq || 0) > 0) {
+          socket.emit('bettingBattleStepAck', { seq: Number(hydratedPayload.seq) });
         }
         setBattleSyncVersion((value) => value + 1);
         return;
@@ -203,10 +288,11 @@ export default function BettingMode({ socket, onExit }) {
       }
       latestBattleSnapshotSeqRef.current = payloadSeq;
       battleStepActivityAtRef.current = Date.now();
+      battleWireStateRef.current = hydratedPayload;
       if (battleUiActiveRef.current) {
         return;
       }
-      setLiveBattleState(payload);
+      setLiveBattleState(hydratedPayload);
     };
     const onError = (payload) => {
       const message = payload?.message || 'Betting mode error.';
@@ -226,6 +312,7 @@ export default function BettingMode({ socket, onExit }) {
     const onBrowser = (payload) => setLobbyBrowser(Array.isArray(payload?.lobbies) ? payload.lobbies : []);
     const onConnect = () => {
       setIsSocketConnected(true);
+      socket.emit('resumeBettingLobby', { takeOver: true });
       socket.emit('listBettingLobbies');
       if (currentRoundRef.current > 0) {
         socket.emit('requestBettingBattleSync');
@@ -247,6 +334,7 @@ export default function BettingMode({ socket, onExit }) {
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
+    socket.emit('resumeBettingLobby');
     socket.emit('listBettingLobbies');
 
     return () => {
@@ -352,6 +440,7 @@ export default function BettingMode({ socket, onExit }) {
     syncedBattleSeqRef.current = 0;
     battleStepActivityAtRef.current = 0;
     latestBattleSnapshotSeqRef.current = 0;
+    battleWireStateRef.current = null;
   }, [lobbyState?.phase, lobbyState?.code, lobbyState?.currentRound]);
 
   useEffect(() => {
@@ -424,7 +513,15 @@ export default function BettingMode({ socket, onExit }) {
             return;
           }
           battleStepActivityAtRef.current = Date.now();
-          callback(payload);
+          const hydratedStep = hydrateBettingStep(payload, battleWireStateRef.current);
+          if (!hydratedStep) {
+            socket.emit('requestBettingBattleSync');
+            return;
+          }
+          if (hydratedStep.state) {
+            battleWireStateRef.current = hydratedStep.state;
+          }
+          callback(hydratedStep);
         };
         battleSocketHandlerMapRef.current.set(callback, wrapped);
         socket.on(mapped, wrapped);
@@ -490,6 +587,13 @@ export default function BettingMode({ socket, onExit }) {
     });
   };
 
+  const withdrawBet = () => {
+    if (!socket || !hasSubmittedBet) return;
+    setLocalBetSubmitted(false);
+    setStatus('');
+    socket.emit('withdrawBettingBet');
+  };
+
   const renderLobbyEntry = () => (
     <div style={{ width: '100%', maxWidth: 520, padding: 18, borderRadius: 14, background: 'rgba(14, 16, 25, 0.8)', border: '1px solid rgba(255,255,255,0.2)' }}>
       <div style={{ fontSize: 22, fontWeight: 900, marginBottom: 10 }}>Online Betting Lobbies</div>
@@ -509,6 +613,19 @@ export default function BettingMode({ socket, onExit }) {
           <option value="public" style={{ color: '#111' }}>Public</option>
           <option value="private" style={{ color: '#111' }}>Private</option>
         </select>
+        <button
+          onClick={() => {
+            if (!socket || !isSocketConnected) {
+              setStatus('Not connected to server. Please wait for reconnect.');
+              return;
+            }
+            socket.emit('resumeBettingLobby');
+          }}
+          disabled={!isSocketConnected}
+          style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.22)', background: 'transparent', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+        >
+          Resume Previous Lobby
+        </button>
         <button
           onClick={() => {
             if (!socket || !isSocketConnected) {
@@ -757,6 +874,23 @@ export default function BettingMode({ socket, onExit }) {
                   >
                     Submit Bet
                   </button>
+                  {hasSubmittedBet && (
+                    <button
+                      onClick={withdrawBet}
+                      style={{
+                        width: 180,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: '1px solid #e6a14a',
+                        background: '#6f4a20',
+                        color: '#fff',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Edit Bet
+                    </button>
+                  )}
                   {status && <div style={{ color: '#ffd166' }}>{status}</div>}
                 </div>
               )}

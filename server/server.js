@@ -29,16 +29,18 @@ import express from 'express';
 import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { createClient } from 'redis';
+import Redis from 'ioredis';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { makeEmptyMain, makeReserve, processMove, isValidMove, deepClone } from '../shared/gameLogic.js';
+import { toBattleWireStateDelta, toBattleWireStep } from '../shared/battleWire.js';
 import { HEROES } from '../src/heroes.js';
 import { executeRound } from '../src/battleEngine.js';
 import { getRandomAugments, applyAugmentsToHero } from '../src/tower/augments.js';
 import { createBettingModeManager } from './bettingMode.js';
+import { resumeStandardMatch } from './standardMatchResume.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,6 +54,7 @@ const PLAYFAB_SECRET_KEY = process.env.PLAYFAB_SECRET_KEY || '';
 const SERVER_INSTANCE_ID = process.env.FLY_ALLOC_ID || process.env.HOSTNAME || `pid:${process.pid}`;
 const REDIS_URL = process.env.REDIS_URL || '';
 const MATCH_OWNERSHIP_MODEL = 'single-process-owner';
+const STANDARD_MATCH_RECONNECT_GRACE_MS = 60_000;
 
 const verifyPlayFabSession = async (sessionTicket) => {
   if (!PLAYFAB_TITLE_ID || !PLAYFAB_SECRET_KEY) return null;
@@ -288,14 +291,36 @@ const configureRedisAdapter = async () => {
     return;
   }
 
-  const pubClient = createClient({ url: REDIS_URL });
+  let redisHost = '';
+  let useTls = REDIS_URL.startsWith('rediss://');
+  try {
+    const redisUrl = new URL(REDIS_URL);
+    redisHost = redisUrl.hostname;
+    useTls = useTls || redisHost.endsWith('.upstash.io');
+  } catch (error) {
+    console.error('[Redis] REDIS_URL is invalid:', error);
+    throw error;
+  }
+
+  const redisClientOptions = {
+    lazyConnect: true,
+    maxRetriesPerRequest: null,
+    retryStrategy: (retries) => Math.min(5_000, 250 * (retries + 1)),
+    tls: useTls ? { servername: redisHost } : undefined
+  };
+  const pubClient = new Redis(REDIS_URL, redisClientOptions);
   const subClient = pubClient.duplicate();
   const logRedisError = (error) => console.error('[Redis] Client error:', error);
   pubClient.on('error', logRedisError);
   subClient.on('error', logRedisError);
+  pubClient.on('reconnecting', () => console.warn('[Redis] Publisher reconnecting.'));
+  subClient.on('reconnecting', () => console.warn('[Redis] Subscriber reconnecting.'));
 
   await Promise.all([pubClient.connect(), subClient.connect()]);
-  io.adapter(createAdapter(pubClient, subClient));
+  io.adapter(createAdapter(pubClient, subClient, {
+    publishOnSpecificResponseChannel: true,
+    requestsTimeout: 10_000
+  }));
   redisAdapterReady = true;
   console.log('[Redis] Socket.IO adapter connected.');
 };
@@ -317,6 +342,39 @@ try {
 }
 
 const bettingModeManager = createBettingModeManager(io);
+
+app.get('/health/cluster', async (_request, response) => {
+  if (!redisAdapterReady) {
+    response.status(503).json({
+      ok: false,
+      instanceId: SERVER_INSTANCE_ID,
+      redisAdapterReady: false,
+      peers: []
+    });
+    return;
+  }
+
+  try {
+    const peers = await io.serverSideEmitWithAck('betting:cluster-diagnostic', {});
+    const adapterServerCount = await io.of('/').adapter.serverCount();
+    response.json({
+      ok: true,
+      instanceId: SERVER_INSTANCE_ID,
+      redisAdapterReady: true,
+      adapterServerCount,
+      peers
+    });
+  } catch (error) {
+    console.error('[Redis] Cluster diagnostic failed:', error);
+    response.status(503).json({
+      ok: false,
+      instanceId: SERVER_INSTANCE_ID,
+      redisAdapterReady: true,
+      peers: [],
+      error: 'Cluster diagnostic request failed.'
+    });
+  }
+});
 
 const isDraftableHero = (hero) => hero && hero.draftable !== false;
 const DRAFTABLE_HEROES = HEROES.filter(isDraftableHero);
@@ -387,6 +445,32 @@ const cloneForWire = (value) => {
   return clone(value);
 };
 
+const standardWireStats = new Map();
+
+const recordStandardWirePayload = (matchId, event, payload) => {
+  try {
+    const key = matchId || 'global';
+    const stats = standardWireStats.get(key) || { bytes: 0, events: {} };
+    const bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8');
+    stats.bytes += bytes;
+    const eventStats = stats.events[event] || { bytes: 0, count: 0 };
+    eventStats.bytes += bytes;
+    eventStats.count += 1;
+    stats.events[event] = eventStats;
+    standardWireStats.set(key, stats);
+  } catch (error) {
+    console.error('[Wire] Could not measure standard outbound payload:', error);
+  }
+};
+
+const logStandardWireStats = (matchId) => {
+  const key = matchId || 'global';
+  const stats = standardWireStats.get(key);
+  if (!stats) return;
+  console.log(`[Wire] Standard ${key} playback payloads: ${JSON.stringify(stats)}`);
+  standardWireStats.delete(key);
+};
+
 const leaguePhaseTimers = new Map();
 const leaguePairSessions = new Map();
 
@@ -403,6 +487,118 @@ const sideToPlayerKey4 = (side) => (
       : side === 'p3' ? 'player3'
         : 'player4'
 );
+
+const getMatchSideForSocket = (match, socketId) => (
+  match?.p1?.id === socketId ? 'p1'
+    : match?.p2?.id === socketId ? 'p2'
+      : match?.p3?.id === socketId ? 'p3'
+        : match?.p4?.id === socketId ? 'p4'
+          : null
+);
+
+const standardMatchReconnectTimers = new Map();
+
+const getMatchSideForPlayFabId = (match, playFabId) => (
+  match?.p1?.playFabId === playFabId ? 'p1'
+    : match?.p2?.playFabId === playFabId ? 'p2'
+      : match?.p3?.playFabId === playFabId ? 'p3'
+        : match?.p4?.playFabId === playFabId ? 'p4'
+          : null
+);
+
+const getMatchPlayersPayload = (match) => ({
+  p1: match?.p1?.username || 'Player 1',
+  p2: match?.p2?.username || 'Player 2',
+  ...(match?.p3 ? { p3: match.p3.username || 'Player 3' } : {}),
+  ...(match?.p4 ? { p4: match.p4.username || 'Player 4' } : {})
+});
+
+const standardMatchReconnectTimerKey = (matchId, side) => `${matchId}:${side}`;
+
+const clearStandardMatchReconnectTimer = (matchId, side = null) => {
+  if (side) {
+    const key = standardMatchReconnectTimerKey(matchId, side);
+    const timer = standardMatchReconnectTimers.get(key);
+    if (timer) clearTimeout(timer);
+    standardMatchReconnectTimers.delete(key);
+    return;
+  }
+  const prefix = `${matchId}:`;
+  [...standardMatchReconnectTimers.entries()].forEach(([key, timer]) => {
+    if (!key.startsWith(prefix)) return;
+    clearTimeout(timer);
+    standardMatchReconnectTimers.delete(key);
+  });
+};
+
+const endStandardMatchAfterReconnectTimeout = async (matchId, side) => {
+  const match = activeMatches.get(matchId);
+  const disconnectedPlayer = match?.[side];
+  if (!match || !disconnectedPlayer?.disconnected) {
+    clearStandardMatchReconnectTimer(matchId, side);
+    return;
+  }
+
+  const execState = matchExecutionState.has(matchId) ? matchExecutionState.get(matchId) : null;
+  const otherPlayers = ['p1', 'p2', 'p3', 'p4']
+    .map((key) => match[key])
+    .filter((player) => player && !player.disconnected && player.id !== disconnectedPlayer.id);
+
+  if ((!execState || !execState.resultRecorded) && otherPlayers.length === 1) {
+    const departureResult = getClassicMatchDepartureResult(match, disconnectedPlayer.id);
+    if (departureResult) {
+      if (execState) execState.resultRecorded = true;
+      const saved = await recordMatchResult(departureResult.winnerPlayFabId, departureResult.loserPlayFabId, false);
+      if (!saved && execState) execState.resultRecorded = false;
+    }
+  }
+
+  otherPlayers.forEach((player) => {
+    emitToStandardMatchSocket(player.id, 'opponentDisconnected', { matchId });
+    clearStandardMatchSocket(player.id, matchId);
+  });
+  activeMatches.delete(matchId);
+  matchStates.delete(matchId);
+  clearLeaguePairSessionStore(matchId);
+  clearStandardMatchReconnectTimer(matchId, side);
+  if (matchExecutionState.has(matchId)) {
+    clearMatchStepTimeout(matchId);
+    matchExecutionState.delete(matchId);
+  }
+  clearStandardMatchReconnectTimer(matchId, side);
+  console.log(`[Matchmaking] Match ${matchId} ended after reconnect grace expired`);
+};
+
+const resumeStandardMatchForSocket = (socket) => {
+  const playFabId = getSocketPlayFabId(socket);
+  if (!playFabId) return false;
+  for (const [matchId, match] of activeMatches.entries()) {
+    if (!match || match.gameMode === 'league4') continue;
+    const side = getMatchSideForPlayFabId(match, playFabId);
+    const player = side ? match[side] : null;
+    if (!player?.disconnected) continue;
+
+    match[side] = { ...player, id: socket.id, disconnected: false, disconnectedAt: null };
+    activeMatches.set(matchId, match);
+    clearStandardMatchReconnectTimer(matchId, side);
+    socket.data.matchId = matchId;
+    socket.join(matchId);
+
+    const state = matchStates.get(matchId);
+    const payload = {
+      matchId,
+      side,
+      gameMode: match.gameMode,
+      players: getMatchPlayersPayload(match),
+      state: cloneForWire(state),
+      serverInstanceId: SERVER_INSTANCE_ID
+    };
+    io.to(matchId).emit('opponentReconnected', { matchId, side });
+    console.log(`[Matchmaking] Player ${playFabId} resumed ${matchId} as ${side}`);
+    return payload;
+  }
+  return null;
+};
 
 const clearLeaguePhaseTimer = (matchId) => {
   if (!leaguePhaseTimers.has(matchId)) return;
@@ -1029,6 +1225,7 @@ let gameState = {
 
 // Global step queue for non-match games only
 let stepQueue = [];
+let recoveryStepQueue = [];
 let stepIndex = 0;
 let awaitingAck = false;
 let stepTimeout = null;
@@ -1043,6 +1240,17 @@ const matchQueues = {
 };
 const activeMatches = new Map();
 const matchStates = new Map();
+const remoteStandardMatchBySocketId = new Map();
+const standardClusterMatchClaims = new Set();
+const STANDARD_ROUTED_EVENTS = new Set([
+  'makeMove',
+  'movementComplete',
+  'movementMove',
+  'requestBattleStepSync',
+  'stepAck',
+  'leaveMatch',
+  '__disconnect__'
+]);
 const normalizeGameMode = (mode) => {
   if (mode === 'ffa3') return 'ffa3';
   if (mode === 'league4') return 'league4';
@@ -1061,10 +1269,56 @@ const removeFromQueues = (socketId) => {
 
 const getSocketPlayFabId = (socket) => String(socket?.data?.playfab?.playFabId || '');
 
+const isStandardRoutableMatch = (match) => (
+  !!match && (match.gameMode === 'classic' || match.gameMode === 'ffa3')
+);
+
+const requestStandardClusterResponses = async (event, payload) => {
+  if (!redisAdapterReady || typeof io.serverSideEmitWithAck !== 'function') return [];
+  try {
+    return await io.serverSideEmitWithAck(event, payload);
+  } catch (error) {
+    console.error('[Matchmaking] Cluster request failed', { event, error });
+    return [];
+  }
+};
+
+const getStandardClusterResponse = (responses, predicate) => (
+  (Array.isArray(responses) ? responses : []).find(predicate) || null
+);
+
+const clearRemoteStandardMatch = (socketId, matchId = null) => {
+  const id = String(socketId);
+  const socket = io.sockets.sockets.get(id);
+  if (!socket) {
+    remoteStandardMatchBySocketId.delete(id);
+    return;
+  }
+  if (matchId && socket.data?.matchId !== matchId) return;
+  if (matchId) socket.leave(matchId);
+  socket.data.matchId = null;
+  remoteStandardMatchBySocketId.delete(id);
+};
+
+const emitToStandardMatchSocket = (socketId, event, payload) => {
+  io.to(String(socketId)).emit(event, payload);
+};
+
+const clearStandardMatchSocket = (socketId, matchId) => {
+  const localSocket = io.sockets.sockets.get(String(socketId));
+  if (localSocket) {
+    clearRemoteStandardMatch(socketId, matchId);
+    return;
+  }
+  io.serverSideEmit('standard:cluster-clear-match-socket', { socketId, matchId });
+};
+
 const clearStaleMatchForSocket = (socket, reason = 'stale-match-reference') => {
   if (!socket?.data?.matchId) return false;
   const staleMatchId = socket.data.matchId;
-  const hasLiveMatch = activeMatches.has(staleMatchId) || matchStates.has(staleMatchId);
+  const hasLiveMatch = activeMatches.has(staleMatchId)
+    || matchStates.has(staleMatchId)
+    || remoteStandardMatchBySocketId.get(socket.id) === staleMatchId;
   if (hasLiveMatch) return false;
   console.warn('[Matchmaking] Clearing stale matchId', {
     socketId: socket.id,
@@ -1105,13 +1359,14 @@ const removeQueuedSocketsForPlayFabId = (playFabId, keepSocketId = null) => {
 
 
 // Per-match step queues and execution state
-// Key: matchId, Value: { stepQueue, stepIndex, awaitingAck, stepTimeout, isRunningRound, pendingMovementStart }
+// Key: matchId, Value: { stepQueue, recoveryStepQueue, stepIndex, awaitingAck, stepTimeout, isRunningRound, pendingMovementStart }
 const matchExecutionState = new Map();
 
 const getMatchExecState = (matchId) => {
   if (!matchExecutionState.has(matchId)) {
     matchExecutionState.set(matchId, {
       stepQueue: [],
+      recoveryStepQueue: [],
       stepIndex: 0,
       awaitingAck: false,
       stepTimeout: null,
@@ -1121,6 +1376,33 @@ const getMatchExecState = (matchId) => {
     });
   }
   return matchExecutionState.get(matchId);
+};
+
+const createStandardWireStepQueues = (steps, matchId = null, batchId = null) => {
+  let previousState = null;
+  const recoverySteps = [];
+  const wireSteps = (steps || []).map((step) => {
+    const fullWireStep = toBattleWireStep(
+      step && typeof step === 'object' && matchId ? { ...step, matchId } : step
+    );
+    if (batchId && fullWireStep && typeof fullWireStep === 'object') {
+      fullWireStep.battleWireBatchId = batchId;
+    }
+    recoverySteps.push(fullWireStep);
+    if (!fullWireStep?.state) return fullWireStep;
+
+    const nextState = fullWireStep.state;
+    if (!previousState) {
+      previousState = nextState;
+      return fullWireStep;
+    }
+
+    const deltaStep = { ...fullWireStep, stateDelta: toBattleWireStateDelta(previousState, nextState) };
+    delete deltaStep.state;
+    previousState = nextState;
+    return deltaStep;
+  });
+  return { wireSteps, recoverySteps };
 };
 
 const clearMatchStepTimeout = (matchId) => {
@@ -1221,10 +1503,14 @@ const startMovementPhase = (state, matchId = null) => {
       state.phase = 'ready';
       if (matchId) {
         matchStates.set(matchId, state);
-        io.to(matchId).emit('gameState', cloneForWire(state));
+        const payload = cloneForWire(state);
+        recordStandardWirePayload(matchId, 'gameState', payload);
+        io.to(matchId).emit('gameState', payload);
       } else {
         gameState = state;
-        io.emit('gameState', cloneForWire(gameState));
+        const payload = cloneForWire(gameState);
+        recordStandardWirePayload(null, 'gameState', payload);
+        io.emit('gameState', payload);
       }
       return;
     }
@@ -1246,10 +1532,14 @@ const startMovementPhase = (state, matchId = null) => {
   console.log('[Server] Starting movement phase. matchId:', matchId, 'priorityPlayer:', state.priorityPlayer, 'prioShort:', prioShort, 'sequence:', sequence);
   if (matchId) {
     matchStates.set(matchId, state);
-    io.to(matchId).emit('gameState', cloneForWire(state));
+    const payload = cloneForWire(state);
+    recordStandardWirePayload(matchId, 'gameState', payload);
+    io.to(matchId).emit('gameState', payload);
   } else {
     gameState = state;
-    io.emit('gameState', cloneForWire(gameState));
+    const payload = cloneForWire(gameState);
+    recordStandardWirePayload(null, 'gameState', payload);
+    io.emit('gameState', payload);
   }
 };
 
@@ -1286,6 +1576,7 @@ const sendNextStepForMatch = (matchId) => {
   if (execState.awaitingAck) return;
   if (!execState.stepQueue || execState.stepIndex >= execState.stepQueue.length) {
     execState.stepQueue = [];
+    execState.recoveryStepQueue = [];
     execState.stepIndex = 0;
     console.log(`[SERVER] Match ${matchId}: All steps complete, resetting isRunningRound to false`);
     execState.isRunningRound = false;
@@ -1297,11 +1588,14 @@ const sendNextStepForMatch = (matchId) => {
         startMovementPhase(state, matchId);
       }
     }
+    logStandardWireStats(matchId);
     return;
   }
   const step = execState.stepQueue[execState.stepIndex];
   execState.awaitingAck = true;
-  io.to(matchId).emit('step', cloneForWire(withTimelineMeta({ ...step, matchId })));
+  const payload = cloneForWire(withTimelineMeta({ ...step, matchId }));
+  recordStandardWirePayload(matchId, 'step', payload);
+  io.to(matchId).emit('step', payload);
   startMatchStepTimeout(matchId);
 };
 
@@ -1310,6 +1604,7 @@ const sendNextStep = () => {
   if (awaitingAck) return;
   if (!stepQueue || stepIndex >= stepQueue.length) {
     stepQueue = [];
+    recoveryStepQueue = [];
     stepIndex = 0;
     console.log('[SERVER] All steps complete, resetting isRunningRound to false');
     isRunningRound = false;
@@ -1319,11 +1614,14 @@ const sendNextStep = () => {
       pendingMovementStart = null;
       startMovementPhase(gameState);
     }
+    logStandardWireStats(null);
     return;
   }
   const step = stepQueue[stepIndex];
   awaitingAck = true;
-  io.emit('step', cloneForWire(withTimelineMeta(step)));
+  const payload = cloneForWire(withTimelineMeta(step));
+  recordStandardWirePayload(null, 'step', payload);
+  io.emit('step', payload);
   startStepTimeout();
 };
 
@@ -1416,13 +1714,15 @@ const emitLeaguePairState = (matchId, pairKey) => {
   if (!session || !session.state) return;
   const clock = syncLeaguePairClock(session, Date.now());
   session.state.clockState = clock ? { ...clock } : null;
-  io.to(matchId).emit('leaguePairBattleState', cloneForWire({
+  const payload = cloneForWire({
     serverNowTs: Date.now(),
     pairKey,
     a: session.a,
     b: session.b,
     state: session.state
-  }));
+  });
+  recordStandardWirePayload(matchId, 'leaguePairBattleState', payload);
+  io.to(matchId).emit('leaguePairBattleState', payload);
 };
 
 const startLeaguePairStepTimeout = (matchId, pairKey) => {
@@ -2234,19 +2534,221 @@ const startQueuedMatchIfReady = (gameMode) => {
   emitQueuePositions(gameMode);
 };
 
-io.on('connection', (socket) => {
-  console.log('Player connected:', socket.id);
+const getLocalStandardQueueCandidates = (gameMode) => {
+  if (gameMode !== 'classic' && gameMode !== 'ffa3') return [];
+  return getMatchQueue(gameMode).flatMap((socketId) => {
+    const socket = io.sockets.sockets.get(socketId);
+    if (!socket?.data?.playfab || socket.data.matchId) return [];
+    return [{
+      socketId: socket.id,
+      instanceId: SERVER_INSTANCE_ID,
+      queuedAt: Number(socket.data.queuedAt || 0),
+      player: socket.data.playfab
+    }];
+  });
+};
 
-  bettingModeManager.onConnection(socket);
+const claimLocalStandardQueueCandidates = (gameMode, candidates) => (
+  (Array.isArray(candidates) ? candidates : []).flatMap((candidate) => {
+    if (candidate?.instanceId !== SERVER_INSTANCE_ID) return [];
+    const socket = io.sockets.sockets.get(candidate.socketId);
+    const queue = getMatchQueue(gameMode);
+    if (!socket?.data?.playfab || socket.data.matchId || !queue.includes(socket.id)
+      || getSocketPlayFabId(socket) !== String(candidate?.player?.playFabId || '')) return [];
+    removeFromQueues(socket.id);
+    socket.data.queueMode = null;
+    return [{ accepted: true, socketId: socket.id }];
+  })
+);
 
-  // Only send global state to players not in a match (for local/single-player modes)
-  // Match players will receive their state when they join/create a match
-  if (!socket.data?.matchId) {
-    socket.emit('gameState', cloneForWire(gameState));
+const assignLocalStandardMatchSockets = (matchId, candidates, ownerInstanceId) => (
+  (Array.isArray(candidates) ? candidates : []).flatMap((candidate) => {
+    if (candidate?.instanceId !== SERVER_INSTANCE_ID) return [];
+    const socket = io.sockets.sockets.get(candidate.socketId);
+    if (!socket?.data?.playfab || socket.data.matchId
+      || getSocketPlayFabId(socket) !== String(candidate?.player?.playFabId || '')) return [];
+    socket.data.matchId = matchId;
+    socket.join(matchId);
+    if (ownerInstanceId !== SERVER_INSTANCE_ID) remoteStandardMatchBySocketId.set(socket.id, matchId);
+    return [{ assigned: true, socketId: socket.id }];
+  })
+);
+
+const restoreLocalStandardQueueCandidates = (gameMode, candidates) => {
+  (Array.isArray(candidates) ? candidates : []).forEach((candidate) => {
+    if (candidate?.instanceId !== SERVER_INSTANCE_ID) return;
+    const socket = io.sockets.sockets.get(candidate.socketId);
+    if (!socket?.data?.playfab || socket.data.matchId
+      || Number(socket.data.queueCanceledAt || 0) > Number(candidate.queuedAt || 0)
+      || getSocketPlayFabId(socket) !== String(candidate?.player?.playFabId || '')) return;
+    const queue = getMatchQueue(gameMode);
+    socket.data.queueMode = gameMode;
+    socket.data.queuedAt = candidate.queuedAt;
+    if (!queue.includes(socket.id)) queue.push(socket.id);
+  });
+  emitQueuePositions(gameMode);
+};
+
+const restoreStandardClusterQueue = (gameMode, candidates) => {
+  restoreLocalStandardQueueCandidates(gameMode, candidates);
+  io.serverSideEmit('standard:cluster-restore-queue', { gameMode, candidates });
+};
+
+const unassignLocalStandardMatchSockets = (matchId, candidates) => {
+  (Array.isArray(candidates) ? candidates : []).forEach((candidate) => {
+    if (candidate?.instanceId !== SERVER_INSTANCE_ID) return;
+    clearRemoteStandardMatch(candidate.socketId, matchId);
+  });
+};
+
+const createClusterStandardMatch = async (gameMode, candidates) => {
+  const matchId = `match_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const claimResponses = await requestStandardClusterResponses('standard:cluster-claim-queue', {
+    gameMode,
+    candidates
+  });
+  const claimed = new Set(
+    [...claimLocalStandardQueueCandidates(gameMode, candidates), ...claimResponses.flatMap((entries) => Array.isArray(entries) ? entries : [])]
+      .filter((entry) => entry?.accepted)
+      .map((entry) => String(entry.socketId))
+  );
+  if (claimed.size !== candidates.length || candidates.some((candidate) => !claimed.has(candidate.socketId))) {
+    restoreStandardClusterQueue(gameMode, candidates);
+    return false;
   }
 
+  const assignResponses = await requestStandardClusterResponses('standard:cluster-assign-match', {
+    matchId,
+    candidates,
+    ownerInstanceId: SERVER_INSTANCE_ID
+  });
+  const assigned = new Set(
+    [...assignLocalStandardMatchSockets(matchId, candidates, SERVER_INSTANCE_ID), ...assignResponses.flatMap((entries) => Array.isArray(entries) ? entries : [])]
+      .filter((entry) => entry?.assigned)
+      .map((entry) => String(entry.socketId))
+  );
+  if (assigned.size !== candidates.length || candidates.some((candidate) => !assigned.has(candidate.socketId))) {
+    unassignLocalStandardMatchSockets(matchId, candidates);
+    await requestStandardClusterResponses('standard:cluster-unassign-match', { matchId, candidates });
+    restoreStandardClusterQueue(gameMode, candidates);
+    return false;
+  }
+
+  const sockets = candidates.map((candidate) => {
+    const localSocket = io.sockets.sockets.get(candidate.socketId);
+    return localSocket || createStandardClusterSocket({
+      socketId: candidate.socketId,
+      player: candidate.player
+    });
+  });
+  const [p1Socket, p2Socket, p3Socket] = sockets;
+  const p1 = { id: p1Socket.id, playFabId: p1Socket.data.playfab.playFabId, username: p1Socket.data.playfab.username };
+  const p2 = { id: p2Socket.id, playFabId: p2Socket.data.playfab.playFabId, username: p2Socket.data.playfab.username };
+  const p3 = p3Socket ? { id: p3Socket.id, playFabId: p3Socket.data.playfab.playFabId, username: p3Socket.data.playfab.username } : null;
+  activeMatches.set(matchId, { p1, p2, p3, p4: null, gameMode, createdAt: Date.now() });
+  initializeMatchState(matchId, gameMode);
+
+  const players = getMatchPlayersPayload(activeMatches.get(matchId));
+  sockets.forEach((socket, index) => {
+    socket.emit('matchFound', {
+      matchId,
+      side: `p${index + 1}`,
+      gameMode,
+      players,
+      opponent: { playFabId: p2.playFabId, username: p2.username },
+      serverInstanceId: SERVER_INSTANCE_ID
+    });
+  });
+  console.log('[Matchmaking] Cluster match found', matchId, candidates.map((candidate) => candidate.player.playFabId).join(','), 'mode', gameMode);
+  return true;
+};
+
+const attemptClusterMatchmaking = async (gameMode) => {
+  if (!redisAdapterReady || gameMode === 'league4') {
+    startQueuedMatchIfReady(gameMode);
+    return;
+  }
+  const required = getRequiredPlayersForMode(gameMode);
+  const responses = await requestStandardClusterResponses('standard:cluster-queue-candidates', { gameMode });
+  const candidates = [...getLocalStandardQueueCandidates(gameMode), ...responses
+    .flatMap((response) => Array.isArray(response) ? response : [])
+  ]
+    .sort((a, b) => (Number(a.queuedAt) - Number(b.queuedAt))
+      || String(a.instanceId).localeCompare(String(b.instanceId))
+      || String(a.socketId).localeCompare(String(b.socketId)));
+  const unique = [];
+  const playerIds = new Set();
+  candidates.forEach((candidate) => {
+    const playerId = String(candidate?.player?.playFabId || '');
+    if (!playerId || playerIds.has(playerId) || unique.length >= required) return;
+    playerIds.add(playerId);
+    unique.push(candidate);
+  });
+  if (unique.length < required) return;
+  const ownerInstanceId = unique[0].instanceId;
+  const request = {
+    ownerInstanceId,
+    gameMode,
+    candidates: unique
+  };
+  if (ownerInstanceId === SERVER_INSTANCE_ID) {
+    const claimKey = `${gameMode}:${unique.map((candidate) => candidate.socketId).sort().join(',')}`;
+    if (standardClusterMatchClaims.has(claimKey)) return;
+    standardClusterMatchClaims.add(claimKey);
+    try {
+      await createClusterStandardMatch(gameMode, unique);
+    } finally {
+      setTimeout(() => standardClusterMatchClaims.delete(claimKey), 1000);
+    }
+  } else {
+    requestStandardClusterResponses('standard:cluster-create-match', request).then((responses) => {
+      if (!getStandardClusterResponse(responses, (response) => response?.created)) {
+        console.error('[Matchmaking] Owner did not create cross-server match', {
+          gameMode,
+          ownerInstanceId,
+          candidates: unique.map((candidate) => candidate.socketId),
+          responses,
+        });
+      }
+    }).catch((error) => {
+      console.error('[Matchmaking] Could not request cross-server match creation', {
+        gameMode,
+        ownerInstanceId,
+        error,
+      });
+    });
+  }
+};
+
+const forwardRemoteStandardMatchEvent = (socket, event, payload = {}) => {
+  const matchId = remoteStandardMatchBySocketId.get(socket.id);
+  if (!matchId) return false;
+  io.serverSideEmit('standard:cluster-match-event', {
+    matchId,
+    event,
+    payload,
+    socketId: socket.id,
+    player: socket.data?.playfab || null
+  });
+  return true;
+};
+
+const attachStandardHandlers = (socket, { routeRemote = false } = {}) => {
+  const onStandardEvent = (event, handler) => {
+    socket.on(event === '__disconnect__' ? 'disconnect' : event, (...args) => {
+      if (!routeRemote && STANDARD_ROUTED_EVENTS.has(event)) {
+        const payload = event === '__disconnect__' ? {} : (args[0] || {});
+        if (forwardRemoteStandardMatchEvent(socket, event, payload)) {
+          if (event === '__disconnect__') remoteStandardMatchBySocketId.delete(socket.id);
+          return;
+        }
+      }
+      return handler(...args);
+    });
+  };
+
   // Handle player actions
-  socket.on('makeMove', async (action) => {
+  onStandardEvent('makeMove', async (action) => {
     try {
       console.log('Received action:', action, 'from socket:', socket.id);
       const matchId = socket.data && socket.data.matchId ? socket.data.matchId : null;
@@ -2270,12 +2772,6 @@ io.on('connection', (socket) => {
           const { pairKey, session } = pairCtx;
 
           if (action.type === 'syncBattleState') {
-            if (action.p1Main) session.state.p1Main = action.p1Main;
-            if (action.p2Main) session.state.p2Main = action.p2Main;
-            if (action.p1Reserve) session.state.p1Reserve = action.p1Reserve;
-            if (action.p2Reserve) session.state.p2Reserve = action.p2Reserve;
-            if (action.priorityPlayer) session.state.priorityPlayer = action.priorityPlayer;
-            session.state.phase = action.phase || 'battle';
             socket.emit('syncBattleAck', { requestId: action.requestId || null });
             emitLeaguePairState(matchId, pairKey);
             return;
@@ -2285,7 +2781,7 @@ io.on('connection', (socket) => {
             return;
           }
 
-          await startLeaguePairRound(matchId, pairKey, action.priorityPlayer || session.state?.priorityPlayer || 'player1');
+          await startLeaguePairRound(matchId, pairKey, session.state?.priorityPlayer || 'player1');
           return;
         }
 
@@ -2471,7 +2967,18 @@ io.on('connection', (socket) => {
         }
       }
       
-      if (isValidMove(state, action)) {
+      const match = matchId ? activeMatches.get(matchId) : null;
+      const side = matchId ? getMatchSideForSocket(match, socket.id) : null;
+      const moveContext = matchId
+        ? { isMatch: true, player: side ? sideToPlayerKey4(side) : null }
+        : { isMatch: false };
+
+      if (matchId && !side) {
+        socket.emit('error', 'Not authorized for this match');
+        return;
+      }
+
+      if (isValidMove(state, action, moveContext)) {
         if (action && action.type === 'startRound') {
           if (matchId) {
             // Use match-specific execution state
@@ -2482,9 +2989,16 @@ io.on('connection', (socket) => {
             }
             console.log(`[SERVER] Match ${matchId}: Starting new round execution`);
             execState.isRunningRound = true;
+            standardWireStats.delete(matchId);
             const result = await processMove(state, action, io, { returnSteps: true });
             matchStates.set(matchId, result.state);
-            execState.stepQueue = (result.steps || []).map((step) => (step && typeof step === 'object' ? { ...step, matchId } : step));
+            const queues = createStandardWireStepQueues(
+              result.steps,
+              matchId,
+              `${matchId}:${Number(result.state.roundNumber || 0)}`
+            );
+            execState.stepQueue = queues.wireSteps;
+            execState.recoveryStepQueue = queues.recoverySteps;
             execState.stepIndex = 0;
             execState.awaitingAck = false;
             execState.pendingMovementStart = { matchId };
@@ -2532,9 +3046,16 @@ io.on('connection', (socket) => {
             }
             console.log('[SERVER] Starting new round execution (global)');
             isRunningRound = true;
+            standardWireStats.delete('global');
             const result = await processMove(state, action, io, { returnSteps: true });
             gameState = result.state;
-            stepQueue = (result.steps || []).map((step) => (step && typeof step === 'object' ? { ...step } : step));
+            const queues = createStandardWireStepQueues(
+              result.steps,
+              null,
+              `global:${Number(result.state.roundNumber || 0)}`
+            );
+            stepQueue = queues.wireSteps;
+            recoveryStepQueue = queues.recoverySteps;
             stepIndex = 0;
             awaitingAck = false;
             pendingMovementStart = { matchId: null };
@@ -2563,7 +3084,7 @@ io.on('connection', (socket) => {
   });
 
   // PlayFab auth
-  socket.on('auth', async (payload) => {
+  onStandardEvent('auth', async (payload) => {
     try {
       console.log('[Auth] Session ticket received for', socket.id);
       const ticket = payload && payload.sessionTicket;
@@ -2582,12 +3103,44 @@ io.on('connection', (socket) => {
         console.error('[Betting] onAuthenticated failed:', e);
       }
       socket.emit('authResult', { ok: true, user: socket.data.playfab, serverInstanceId: SERVER_INSTANCE_ID });
+      if (!socket.data.standardResumePromise) {
+        socket.data.standardResumePromise = resumeStandardMatch(socket, {
+          resumeLocal: resumeStandardMatchForSocket,
+          requestRemote: async (currentSocket) => {
+            const responses = await requestStandardClusterResponses('standard:cluster-resume-match', {
+              socketId: currentSocket.id,
+              player: currentSocket.data.playfab
+            });
+            return getStandardClusterResponse(responses, (response) => response?.claimed);
+          },
+          attachRemote: (currentSocket, matchId) => {
+            currentSocket.data.matchId = matchId;
+            remoteStandardMatchBySocketId.set(currentSocket.id, matchId);
+          },
+          disconnectRemote: (currentSocket, matchId) => {
+            io.serverSideEmit('standard:cluster-match-event', {
+              matchId,
+              event: '__disconnect__',
+              socketId: currentSocket.id,
+              player: currentSocket.data.playfab
+            });
+            if (remoteStandardMatchBySocketId.get(currentSocket.id) === matchId) {
+              remoteStandardMatchBySocketId.delete(currentSocket.id);
+            }
+          },
+        }).catch((error) => {
+          console.error('[Matchmaking] Match resume failed:', error);
+          socket.emit('matchError', { message: 'Could not check for a previous match.' });
+        }).finally(() => {
+          delete socket.data.standardResumePromise;
+        });
+      }
     } catch (e) {
       socket.emit('authResult', { ok: false });
     }
   });
 
-  socket.on('getPlayerStats', async (callback) => {
+  onStandardEvent('getPlayerStats', async (callback) => {
     if (typeof callback !== 'function') return;
 
     try {
@@ -2617,7 +3170,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('movementComplete', (payload) => {
+  onStandardEvent('movementComplete', (payload) => {
     try {
       if (payload && payload.leaguePairKey) {
         const matchId = socket.data && socket.data.matchId ? socket.data.matchId : null;
@@ -2636,12 +3189,6 @@ io.on('connection', (socket) => {
         if (!pairCtx || !pairCtx.session) return;
         const { pairKey, session } = pairCtx;
         syncLeaguePairClock(session, Date.now());
-        if (payload.p1Main) session.state.p1Main = payload.p1Main;
-        if (payload.p2Main) session.state.p2Main = payload.p2Main;
-        if (payload.p1Reserve) session.state.p1Reserve = payload.p1Reserve;
-        if (payload.p2Reserve) session.state.p2Reserve = payload.p2Reserve;
-        if (payload.priorityPlayer) session.state.priorityPlayer = payload.priorityPlayer;
-        session.state.phase = 'battle';
         setLeaguePairClockActive(matchId, pairKey, null);
         emitLeaguePairState(matchId, pairKey);
         return;
@@ -2650,27 +3197,17 @@ io.on('connection', (socket) => {
       const matchId = socket.data && socket.data.matchId ? socket.data.matchId : null;
       const state = matchId && matchStates.has(matchId) ? matchStates.get(matchId) : gameState;
       if (!payload) return;
-      if (payload.p1Main) state.p1Main = payload.p1Main;
-      if (payload.p2Main) state.p2Main = payload.p2Main;
-      if (payload.p3Main) state.p3Main = payload.p3Main;
-      if (payload.p1Reserve) state.p1Reserve = payload.p1Reserve;
-      if (payload.p2Reserve) state.p2Reserve = payload.p2Reserve;
-      if (payload.p3Reserve) state.p3Reserve = payload.p3Reserve;
-      if (payload.priorityPlayer) state.priorityPlayer = payload.priorityPlayer;
-      state.phase = 'battle';
       if (matchId) {
-        matchStates.set(matchId, state);
         io.to(matchId).emit('gameState', cloneForWire(state));
       } else {
-        gameState = state;
-        io.emit('gameState', cloneForWire(gameState));
+        io.emit('gameState', cloneForWire(state));
       }
     } catch (error) {
       console.error('Error handling movementComplete:', error);
     }
   });
 
-  socket.on('movementMove', (payload) => {
+  onStandardEvent('movementMove', (payload) => {
     try {
       if (payload && payload.leaguePairKey) {
         const matchId = socket.data && socket.data.matchId ? socket.data.matchId : null;
@@ -2811,6 +3348,13 @@ io.on('connection', (socket) => {
 
       const mp = state.movementPhase;
       const mover = mp.sequence[mp.index];
+      if (matchId) {
+        const side = getMatchSideForSocket(activeMatches.get(matchId), socket.id);
+        if (!side || side !== mover) {
+          console.log('[Server] movementMove: Unauthorized player attempted a move');
+          return;
+        }
+      }
 
       const findTileById = (tileId) => {
         const findIn = (arr, boardName) => {
@@ -3032,7 +3576,23 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('stepAck', (payload) => {
+  onStandardEvent('requestBattleStepSync', () => {
+    const matchId = socket.data && socket.data.matchId ? socket.data.matchId : null;
+    if (matchId) {
+      if (!getMatchSideForSocket(activeMatches.get(matchId), socket.id)) return;
+      const execState = getMatchExecState(matchId);
+      const recoveryStep = execState.recoveryStepQueue?.[execState.stepIndex];
+      if (!execState.awaitingAck || !recoveryStep) return;
+      socket.emit('step', cloneForWire(withTimelineMeta(recoveryStep)));
+      return;
+    }
+
+    const recoveryStep = recoveryStepQueue[stepIndex];
+    if (!awaitingAck || !recoveryStep) return;
+    socket.emit('step', cloneForWire(withTimelineMeta(recoveryStep)));
+  });
+
+  onStandardEvent('stepAck', (payload) => {
     if (payload && payload.leaguePairKey) {
       const matchId = socket.data && socket.data.matchId ? socket.data.matchId : null;
       if (!matchId) return;
@@ -3087,7 +3647,7 @@ io.on('connection', (socket) => {
   });
 
   // Handle game reset
-  socket.on('resetGame', (payload = null) => {
+  onStandardEvent('resetGame', (payload = null) => {
     console.log('Resetting game state');
     const gameMode = payload && payload.gameMode ? payload.gameMode : 'classic';
     const isFfa3 = gameMode === 'ffa3';
@@ -3117,7 +3677,7 @@ io.on('connection', (socket) => {
   });
 
   // Handle test state setup
-  socket.on('setTestState', (testState) => {
+  onStandardEvent('setTestState', (testState) => {
     try {
       console.log('Setting test game state');
       gameState = testState || gameState;
@@ -3137,9 +3697,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('disconnect', async () => {
+  onStandardEvent('__disconnect__', async () => {
     console.log('Player disconnected:', socket.id);
-    bettingModeManager.onDisconnect(socket);
     // Remove from queue if present
     const queuedMode = socket.data?.queueMode ? normalizeGameMode(socket.data.queueMode) : null;
     removeFromQueues(socket.id);
@@ -3175,6 +3734,33 @@ io.on('connection', (socket) => {
         console.log(`[Matchmaking] League4 ${matchId}: player converted to bot on disconnect`);
         return;
       }
+
+      const side = getMatchSideForSocket(match, socket.id);
+      if (match && side && match[side]) {
+        if (match[side].disconnected) return;
+        const disconnectedAt = Date.now();
+        const deadlineTs = disconnectedAt + STANDARD_MATCH_RECONNECT_GRACE_MS;
+        match[side] = {
+          ...match[side],
+          disconnected: true,
+          disconnectedAt
+        };
+        activeMatches.set(matchId, match);
+        clearStandardMatchReconnectTimer(matchId, side);
+        standardMatchReconnectTimers.set(standardMatchReconnectTimerKey(matchId, side), setTimeout(() => {
+          endStandardMatchAfterReconnectTimeout(matchId, side).catch((error) => {
+            console.error(`[Matchmaking] Reconnect timeout cleanup failed for ${matchId}:`, error);
+          });
+        }, STANDARD_MATCH_RECONNECT_GRACE_MS));
+        io.to(matchId).emit('opponentReconnecting', {
+          matchId,
+          side,
+          username: match[side].username || side.toUpperCase(),
+          deadlineTs
+        });
+        console.log(`[Matchmaking] Match ${matchId}: ${side} disconnected; waiting ${STANDARD_MATCH_RECONNECT_GRACE_MS}ms for resume`);
+        return;
+      }
       
       // Notify the other player that opponent disconnected
       if (match) {
@@ -3200,12 +3786,8 @@ io.on('connection', (socket) => {
         }
 
         otherPlayers.forEach((player) => {
-          const otherSocket = io.sockets.sockets.get(player.id);
-          if (otherSocket) {
-            otherSocket.emit('opponentDisconnected', { matchId });
-            otherSocket.data.matchId = null;
-            otherSocket.leave(matchId);
-          }
+          emitToStandardMatchSocket(player.id, 'opponentDisconnected', { matchId });
+          clearStandardMatchSocket(player.id, matchId);
         });
       }
       
@@ -3213,6 +3795,7 @@ io.on('connection', (socket) => {
       activeMatches.delete(matchId);
       matchStates.delete(matchId);
       clearLeaguePairSessionStore(matchId);
+      clearStandardMatchReconnectTimer(matchId);
       
       // Clean up execution state and clear any pending timeouts
       if (matchExecutionState.has(matchId)) {
@@ -3225,7 +3808,7 @@ io.on('connection', (socket) => {
   });
 
   // Matchmaking
-  socket.on('findMatch', (payload = {}) => {
+  onStandardEvent('findMatch', (payload = {}) => {
     const gameMode = normalizeGameMode(payload.gameMode || payload.mode);
     console.log('[Matchmaking] findMatch', socket.id, socket.data?.playfab?.playFabId || 'no-auth', 'mode', gameMode);
     if (!socket.data || !socket.data.playfab) {
@@ -3241,6 +3824,8 @@ io.on('connection', (socket) => {
     const removedOtherQueuedSockets = removeQueuedSocketsForPlayFabId(playFabId, socket.id);
     const queue = getMatchQueue(gameMode);
     socket.data.queueMode = gameMode;
+    socket.data.queuedAt = Date.now();
+    socket.data.queueCanceledAt = 0;
     removeFromQueues(socket.id);
     if (!queue.includes(socket.id)) queue.push(socket.id);
     if (removedOtherQueuedSockets) {
@@ -3248,18 +3833,25 @@ io.on('connection', (socket) => {
     }
     emitQueuePositions(gameMode);
     console.log('[Matchmaking] Queued', socket.id, 'mode', gameMode);
-    startQueuedMatchIfReady(gameMode);
+    if (gameMode === 'classic' || gameMode === 'ffa3') {
+      attemptClusterMatchmaking(gameMode).catch((error) => {
+        console.error('[Matchmaking] Cluster queue attempt failed:', error);
+      });
+    } else {
+      startQueuedMatchIfReady(gameMode);
+    }
   });
 
-  socket.on('cancelMatch', () => {
+  onStandardEvent('cancelMatch', () => {
     const mode = socket.data?.queueMode ? normalizeGameMode(socket.data.queueMode) : null;
+    socket.data.queueCanceledAt = Date.now();
     removeFromQueues(socket.id);
     if (mode) emitQueuePositions(mode);
     socket.emit('matchCanceled');
   });
 
   // Leave an active match gracefully
-  socket.on('leaveMatch', async () => {
+  onStandardEvent('leaveMatch', async () => {
     if (!socket.data || !socket.data.matchId) {
       socket.emit('leaveMatchResult', { ok: false, message: 'Not in a match' });
       return;
@@ -3320,12 +3912,8 @@ io.on('connection', (socket) => {
       }
 
       otherPlayers.forEach((player) => {
-        const otherSocket = io.sockets.sockets.get(player.id);
-        if (otherSocket) {
-          otherSocket.emit('opponentLeft', { matchId });
-          otherSocket.data.matchId = null;
-          otherSocket.leave(matchId);
-        }
+        emitToStandardMatchSocket(player.id, 'opponentLeft', { matchId });
+        clearStandardMatchSocket(player.id, matchId);
       });
     }
     
@@ -3344,6 +3932,125 @@ io.on('connection', (socket) => {
     socket.emit('leaveMatchResult', { ok: true });
     console.log(`[Matchmaking] Match ${matchId} ended - player left`);
   });
+};
+
+const createStandardClusterSocket = (request) => {
+  const handlers = new Map();
+  const socketId = String(request.socketId || '');
+  return {
+    id: socketId,
+    data: { playfab: request.player || null, matchId: request.matchId || null },
+    on: (event, handler) => handlers.set(event, handler),
+    emit: (event, payload) => emitToStandardMatchSocket(socketId, event, payload),
+    join: () => {},
+    leave: (room) => {
+      io.serverSideEmit('standard:cluster-clear-match-socket', { socketId, matchId: room });
+    },
+    handlers
+  };
+};
+
+const dispatchStandardClusterMatchEvent = (request) => {
+  const matchId = String(request?.matchId || '');
+  const match = activeMatches.get(matchId);
+  const playerId = String(request?.player?.playFabId || '');
+  const side = getMatchSideForPlayFabId(match, playerId);
+  if (!isStandardRoutableMatch(match) || !side || match[side]?.id !== String(request?.socketId || '')) {
+    return false;
+  }
+  if (!STANDARD_ROUTED_EVENTS.has(request.event)) return false;
+  const virtualSocket = createStandardClusterSocket(request);
+  attachStandardHandlers(virtualSocket, { routeRemote: true });
+  const handler = virtualSocket.handlers.get(request.event === '__disconnect__' ? 'disconnect' : request.event);
+  if (typeof handler !== 'function') return false;
+  handler(request.payload || {});
+  return true;
+};
+
+io.on('standard:cluster-match-event', (request, callback) => {
+  const claimed = dispatchStandardClusterMatchEvent(request);
+  if (typeof callback === 'function') callback({ claimed });
+});
+
+io.on('standard:cluster-clear-match-socket', (request) => {
+  clearRemoteStandardMatch(request?.socketId, request?.matchId);
+});
+
+io.on('standard:cluster-resume-match', (request, callback) => {
+  const playerId = String(request?.player?.playFabId || '');
+  const socketId = String(request?.socketId || '');
+  if (!playerId || !socketId) {
+    callback({ claimed: false });
+    return;
+  }
+  const virtualSocket = createStandardClusterSocket(request);
+  const resumed = resumeStandardMatchForSocket(virtualSocket);
+  callback(resumed ? { claimed: true, matchId: resumed.matchId, payload: resumed } : { claimed: false });
+});
+
+io.on('standard:cluster-queue-candidates', ({ gameMode }, callback) => {
+  callback(getLocalStandardQueueCandidates(gameMode));
+});
+
+io.on('standard:cluster-claim-queue', ({ gameMode, candidates }, callback) => {
+  callback(claimLocalStandardQueueCandidates(gameMode, candidates));
+});
+
+io.on('standard:cluster-assign-match', ({ matchId, candidates, ownerInstanceId }, callback) => {
+  callback(assignLocalStandardMatchSockets(matchId, candidates, ownerInstanceId));
+});
+
+io.on('standard:cluster-unassign-match', ({ matchId, candidates }, callback) => {
+  unassignLocalStandardMatchSockets(matchId, candidates);
+  callback({ ok: true });
+});
+
+io.on('standard:cluster-restore-queue', ({ gameMode, candidates }) => {
+  restoreLocalStandardQueueCandidates(gameMode, candidates);
+});
+
+io.on('standard:cluster-create-match', async (request, callback) => {
+  const respond = (payload) => {
+    if (typeof callback === 'function') callback(payload);
+  };
+  if (request?.ownerInstanceId !== SERVER_INSTANCE_ID) {
+    respond({ created: false, reason: 'not-owner' });
+    return;
+  }
+  if (request.gameMode !== 'classic' && request.gameMode !== 'ffa3') {
+    respond({ created: false, reason: 'unsupported-mode' });
+    return;
+  }
+  const candidates = Array.isArray(request.candidates) ? request.candidates : [];
+  const required = getRequiredPlayersForMode(request.gameMode);
+  if (candidates.length !== required) {
+    respond({ created: false, reason: 'wrong-player-count' });
+    return;
+  }
+  const claimKey = `${request.gameMode}:${candidates.map((candidate) => candidate.socketId).sort().join(',')}`;
+  if (standardClusterMatchClaims.has(claimKey)) {
+    respond({ created: false, reason: 'already-creating' });
+    return;
+  }
+  standardClusterMatchClaims.add(claimKey);
+  try {
+    respond({ created: await createClusterStandardMatch(request.gameMode, candidates) });
+  } catch (error) {
+    console.error('[Matchmaking] Owner failed to create cross-server match', { error, request });
+    respond({ created: false, reason: 'create-failed' });
+  } finally {
+    setTimeout(() => standardClusterMatchClaims.delete(claimKey), 1000);
+  }
+});
+
+io.on('connection', (socket) => {
+  console.log('Player connected:', socket.id);
+  bettingModeManager.onConnection(socket);
+  socket.on('disconnect', () => bettingModeManager.onDisconnect(socket));
+  if (!socket.data?.matchId) {
+    socket.emit('gameState', cloneForWire(gameState));
+  }
+  attachStandardHandlers(socket);
 });
 
 const PORT = process.env.PORT || 3002;

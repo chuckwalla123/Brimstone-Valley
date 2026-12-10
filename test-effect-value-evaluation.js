@@ -24,5 +24,15 @@ assert.equal(
   18,
   'Expected formula-only Treachery to use the target armor',
 );
+assert.equal(
+  evaluateEffectValue(EFFECTS.DeathPact, { useOverrides: false, targetHealth: 7 }),
+  7,
+  'Expected Death Pact reflection capacity to equal the affected hero health',
+);
+assert.equal(
+  evaluateEffectValue(EFFECTS.DeathPact, { targetHealth: 2 }),
+  2,
+  'Expected Death Pact to use current health instead of its static fallback when a target is known',
+);
 
 console.log('shared effect value evaluation test passed');

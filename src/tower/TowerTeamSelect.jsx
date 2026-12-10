@@ -302,7 +302,7 @@ export default function TowerTeamSelect({ runState, onBack, onConfirm }) {
 
   // Exclude non-draftable heroes from Tower mode selection
   const availableHeroes = useMemo(() => {
-    return HEROES.filter(hero => hero && hero.draftable !== false);
+    return HEROES.filter(hero => hero && (hero.draftable !== false || hero.adventureDraftable === true));
   }, []);
 
   const getHeroById = (id) => HEROES.find(h => h.id === id);

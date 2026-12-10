@@ -6,6 +6,7 @@ import * as superEasyAI from './superEasyAI.js';
 import * as easyAI from './easyAI.js';
 import * as easyAIPlusAI from './easyAIPlusAI.js';
 import * as mediumAI from './mediumAI.js';
+import * as mediumAI2 from './mediumAI2.js';
 import * as neuralAI from './neuralAI.js';
 import * as hardAI from './hardAI.js';
 
@@ -24,6 +25,8 @@ export const getAI = (difficulty) => {
       return easyAIPlusAI;
     case 'medium':
       return mediumAI;
+    case 'medium2':
+      return mediumAI2;
     case 'hard':
       return hardAI;
     default:
@@ -31,4 +34,4 @@ export const getAI = (difficulty) => {
   }
 };
 
-export { superEasyAI, easyAI, easyAIPlusAI, mediumAI, neuralAI, hardAI };
+export { superEasyAI, easyAI, easyAIPlusAI, mediumAI, mediumAI2, neuralAI, hardAI };

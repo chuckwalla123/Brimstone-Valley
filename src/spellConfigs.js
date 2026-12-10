@@ -2,6 +2,12 @@
 // Do not hand-edit this file unless you intend to overwrite the auto-generated config.
 
 export const SPELL_CONFIG = {
+  "Disease_2x2_4frames": { file: "/images/spells/Disease_2x2_4frames.png", frames: 4, frameWidth: 627, frameHeight: 627, cols: 2, rows: 2, maxDisplaySize: 120 },
+  "Clobber_2x2_4frames": { file: "/images/spells/Clobber_2x2_4frames.png", frames: 4, frameWidth: 627, frameHeight: 627, cols: 2, rows: 2, maxDisplaySize: 120 },
+  "Eat Brains_2x2_4frames": { file: "/images/spells/Eat Brains_2x2_4frames.png", frames: 4, frameWidth: 627, frameHeight: 627, cols: 2, rows: 2, maxDisplaySize: 120 },
+  "Death from Above_2x2_4frames": { file: "/images/spells/Death from Above_2x2_4frames.png", frames: 4, frameWidth: 627, frameHeight: 627, cols: 2, rows: 2, maxDisplaySize: 120 },
+  "Flying Slam_2x2_4frames": { file: "/images/spells/Flying Slam_2x2_4frames.png", frames: 4, frameWidth: 627, frameHeight: 627, cols: 2, rows: 2, maxDisplaySize: 120 },
+  "Talon Swipe_2x2_4frames": { file: "/images/spells/Talon Swipe_2x2_4frames.png", frames: 4, frameWidth: 627, frameHeight: 627, cols: 2, rows: 2, maxDisplaySize: 120 },
   "Acid Pool_2x2_4frames": { file: "/images/spells/Acid Pool_2x2_4frames.png", frames: 4, frameWidth: 256, frameHeight: 256, cols: 2, rows: 2, maxDisplaySize: 120 },
   "Acid_2x2_4frames": { file: "/images/spells/Acid_2x2_4frames.png", frames: 4, frameWidth: 256, frameHeight: 256, cols: 2, rows: 2, maxDisplaySize: 120 },
   "Affliction_2x2_4frames": { file: "/images/spells/Affliction_2x2_4frames.png", frames: 4, frameWidth: 256, frameHeight: 256, cols: 2, rows: 2, maxDisplaySize: 120 },

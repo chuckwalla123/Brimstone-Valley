@@ -6,6 +6,7 @@ import { HEROES } from '../heroes.js';
 import getAssetPath from '../utils/assetPath.js';
 import { setSelectedHeroes, saveTowerRun } from './towerState.js';
 import { indexToTowerPosition } from '../targeting.js';
+import DraftSpellPreview from '../DraftSpellPreview.jsx';
 
 const ROW_LABELS = ['Back Row', 'Middle Row', 'Front Row'];
 
@@ -226,9 +227,11 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
   const [boardPositions, setBoardPositions] = useState(Array(9).fill(null));
   const [reserveHeroes, setReserveHeroes] = useState([]);
   const [selectedHeroId, setSelectedHeroId] = useState(null);
+  const [draggedHeroId, setDraggedHeroId] = useState(null);
+  const [spellPreview, setSpellPreview] = useState(null);
 
   const heroOptions = useMemo(() => {
-    const pool = HEROES.filter(h => h.draftable !== false);
+    const pool = HEROES.filter(h => h.draftable !== false || h.adventureDraftable === true);
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, Math.min(10, shuffled.length));
   }, [runState?.startedAt]);
@@ -263,8 +266,8 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
 
   const getHeroById = (id) => HEROES.find(h => h.id === id);
 
-  const handleBoardSlotClick = (position) => {
-    if (selectedHeroId === null) {
+  const handleBoardSlotClick = (position, movingHeroId = selectedHeroId) => {
+    if (movingHeroId === null) {
       const heroId = boardPositions[position];
       if (heroId) setSelectedHeroId(heroId);
       return;
@@ -273,20 +276,20 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
     const currentHeroId = boardPositions[position];
     setBoardPositions(prev => {
       const next = [...prev];
-      const oldPos = next.indexOf(selectedHeroId);
+      const oldPos = next.indexOf(movingHeroId);
       if (oldPos >= 0) next[oldPos] = null;
-      if (currentHeroId && currentHeroId !== selectedHeroId) {
+      if (currentHeroId && currentHeroId !== movingHeroId) {
         if (oldPos >= 0) {
           next[oldPos] = currentHeroId;
         } else {
-          setReserveHeroes(current => [...current.filter(id => id !== selectedHeroId), currentHeroId]);
+          setReserveHeroes(current => [...current.filter(id => id !== movingHeroId), currentHeroId]);
         }
       }
-      next[position] = selectedHeroId;
+      next[position] = movingHeroId;
       return next;
     });
 
-    setReserveHeroes(prev => prev.filter(id => id !== selectedHeroId));
+    setReserveHeroes(prev => prev.filter(id => id !== movingHeroId));
     setSelectedHeroId(null);
   };
 
@@ -329,6 +332,18 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
 
   return (
     <div style={styles.container}>
+      <DraftSpellPreview
+        preview={spellPreview}
+        boards={{ p1Board: Array.from({ length: 9 }, (_, index) => {
+          const position = indexToTowerPosition(index, 'p1');
+          let id = boardPositions[position];
+          if (spellPreview && id === spellPreview.hero.id) {
+            id = boardPositions[indexToTowerPosition(spellPreview.index, 'p1')];
+          }
+          return { hero: id ? getHeroById(id) : null };
+        }) }}
+        enemiesKnown={false}
+      />
       <div style={styles.header}>
         <div style={styles.title}>Choose Your First 3 Champions</div>
         <div style={styles.subtitle}>Pick 3 out of 10 random heroes</div>
@@ -374,6 +389,15 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
             return (
               <div
                 key={heroId}
+                draggable
+                onDragStart={(event) => {
+                  setDraggedHeroId(heroId);
+                  event.dataTransfer.setData('text/plain', heroId);
+                }}
+                onDragEnd={() => {
+                  setDraggedHeroId(null);
+                  setSpellPreview(null);
+                }}
                 style={{
                   ...styles.selectedCard,
                   ...(isActive ? styles.selectedCardActive : {})
@@ -403,12 +427,33 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
             return (
               <div
                 key={displayIndex}
+                data-draft-preview-token={`p1:${displayIndex}`}
                 style={{
                   ...styles.boardSlot,
                   ...(hero ? styles.boardSlotFilled : {}),
                   ...(isHighlight ? styles.boardSlotHighlight : {})
                 }}
                 onClick={() => towerPos != null && handleBoardSlotClick(towerPos)}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  const draggingHero = getHeroById(draggedHeroId);
+                  if (!draggingHero || towerPos == null) return;
+                  setSpellPreview(current => current?.index === displayIndex && current.hero.id === draggingHero.id
+                    ? current : { hero: draggingHero, side: 'p1', index: displayIndex });
+                }}
+                onDragLeave={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  if (event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom) {
+                    setSpellPreview(current => current?.index === displayIndex ? null : current);
+                  }
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const heroIdFromDrag = event.dataTransfer.getData('text/plain');
+                  setSpellPreview(null);
+                  setDraggedHeroId(null);
+                  if (towerPos != null && selectedIds.includes(heroIdFromDrag)) handleBoardSlotClick(towerPos, heroIdFromDrag);
+                }}
               >
                 <div style={styles.boardSlotLabel}>{ROW_LABELS[rowIdx]}</div>
                 {hero ? (
@@ -469,7 +514,7 @@ export default function TowerHeroDraft({ runState, onConfirm, onBack }) {
         <div style={styles.instructions}>
           {selectedHeroId !== null
             ? '📍 Click a slot to place your selected hero'
-            : '👆 Click a selected hero to place them'}
+            : '👆 Click a selected hero to place them, or drag them onto the board for a spell preview'}
         </div>
       </div>
 

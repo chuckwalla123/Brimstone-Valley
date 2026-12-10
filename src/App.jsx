@@ -91,6 +91,7 @@ function App() {
   const [matchPlayers, setMatchPlayers] = useState(null); // { p1: username, p2: username, p3?: username }
   const [offlineMode, setOfflineMode] = useState(forceOffline);
   const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const [matchReconnectNotice, setMatchReconnectNotice] = useState('');
   const [gameMode, setGameMode] = useState('classic');
   const [autoPlayLocal, setAutoPlayLocal] = useState(false);
   
@@ -240,6 +241,7 @@ function App() {
     newSocket.on('opponentDisconnected', (payload) => {
       
       alert('Your opponent disconnected. Returning to main menu.');
+      setMatchReconnectNotice('');
       setCurrentScreen('start');
       setLocalSide(null);
       setGameState(null);
@@ -253,7 +255,36 @@ function App() {
       setGameState(null);
     });
 
+    newSocket.on('opponentReconnecting', (payload) => {
+      const username = payload?.username || 'Your opponent';
+      setMatchReconnectNotice(`${username} disconnected. Waiting up to 60 seconds for them to reconnect.`);
+    });
+
+    newSocket.on('opponentReconnected', () => {
+      setMatchReconnectNotice('');
+    });
+
+    newSocket.on('matchResumed', (payload) => {
+      if (!payload?.state || !payload?.side) return;
+      setForceDraft(false);
+      setAiDifficulty(null);
+      setGameMode(payload.gameMode || 'classic');
+      setLocalSide(payload.side);
+      setMatchPlayers({
+        p1: payload.players?.p1 || 'Player 1',
+        p2: payload.players?.p2 || 'Player 2',
+        p3: payload.players?.p3 || 'Player 3',
+        p4: payload.players?.p4 || 'Player 4'
+      });
+      setGameState(payload.state);
+      setMatchReconnectNotice('');
+      setCurrentScreen('draft');
+    });
+
     return () => {
+      newSocket.off('opponentReconnecting');
+      newSocket.off('opponentReconnected');
+      newSocket.off('matchResumed');
       if (newSocket) newSocket.close();
     };
   }, [testMode, spellLabMode, offlineMode]);
@@ -467,6 +498,11 @@ function App() {
       />
       
       <div className="app-content">
+        {matchReconnectNotice && (
+          <div style={{ position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 10000, maxWidth: 'min(90vw, 560px)', padding: '10px 16px', border: '1px solid #f0bf5b', borderRadius: 8, background: 'rgba(42, 30, 12, 0.96)', color: '#ffe1a3', fontWeight: 700, textAlign: 'center' }}>
+            {matchReconnectNotice}
+          </div>
+        )}
         {currentScreen === 'start' && <StartScreen onSelectMode={handleSelectMode} onLoginSuccess={handleLoginSuccess} onMatchFound={handleMatchFound} socket={socket} playFabUser={playFabUser} />}
         {currentScreen === 'difficulty' && (
           <DifficultySelect 

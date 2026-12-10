@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 
 // movement.jsx
 // Exports a hook `useMovement` that encapsulates the movement phase logic,
@@ -21,6 +21,9 @@ export function useMovement({
   // Client no longer maintains local movement state - server is fully authoritative
   // Use serverMovementPhase directly instead of mirroring it
   const movementPhase = serverMovementPhase;
+  const [selectedTileId, setSelectedTileId] = useState(null);
+  const [dragPreview, setDragPreview] = useState(null);
+  const draggedTileIdRef = useRef(null);
 
   const normalizeMover = (moverCode) => {
     const code = String(moverCode || '').toLowerCase();
@@ -224,11 +227,38 @@ export function useMovement({
 
   const onDragStart = useCallback((e, tileId) => {
     if (!movementPhase) { e.preventDefault(); return; }
+    draggedTileIdRef.current = tileId;
+    const source = findTileById(tileId);
     const dt = e.dataTransfer || (e.nativeEvent && e.nativeEvent.dataTransfer);
+    if (source?.tile?.hero) {
+      setDragPreview({ hero: source.tile.hero, x: e.clientX, y: e.clientY });
+      if (dt) {
+        const blank = document.createElement('canvas');
+        blank.width = 1;
+        blank.height = 1;
+        blank.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none';
+        document.body.appendChild(blank);
+        dt.setDragImage(blank, 0, 0);
+        setTimeout(() => blank.remove(), 0);
+      }
+    }
     if (!dt) return;
     try { dt.setData('text/plain', tileId); } catch (err) { /* ignore */ }
     dt.effectAllowed = 'move';
-  }, [movementPhase]);
+  }, [movementPhase, findTileById]);
+
+  const onDragEnd = useCallback(() => {
+    draggedTileIdRef.current = null;
+    setDragPreview(null);
+  }, []);
+
+  useEffect(() => {
+    const updateDragPreview = (event) => {
+      setDragPreview((preview) => (preview ? { ...preview, x: event.clientX, y: event.clientY } : preview));
+    };
+    window.addEventListener('dragover', updateDragPreview);
+    return () => window.removeEventListener('dragover', updateDragPreview);
+  }, []);
 
   const onDragOver = useCallback((e) => {
     if (!movementPhase) return;
@@ -239,8 +269,9 @@ export function useMovement({
     if (!movementPhase) return;
     e.preventDefault();
     const dt = e.dataTransfer || (e.nativeEvent && e.nativeEvent.dataTransfer);
-    if (!dt) return;
-    const srcId = dt.getData && dt.getData('text/plain');
+    const srcId = (dt && dt.getData && dt.getData('text/plain')) || draggedTileIdRef.current;
+    draggedTileIdRef.current = null;
+    setDragPreview(null);
     if (srcId && targetId) {
       // prevent no-op (dropping onto same slot) for player moves
       if (srcId === targetId) {
@@ -250,6 +281,26 @@ export function useMovement({
       handleSwapById(srcId, targetId);
     }
   }, [movementPhase, handleSwapById, addLog]);
+
+  const onTileClick = useCallback((tile, tileId) => {
+    if (!movementPhase || !tileId) return;
+    if (!selectedTileId) {
+      if (canDrag(tile)) setSelectedTileId(tileId);
+      return;
+    }
+
+    if (selectedTileId === tileId) {
+      setSelectedTileId(null);
+      return;
+    }
+
+    setSelectedTileId(null);
+    handleSwapById(selectedTileId, tileId);
+  }, [movementPhase, selectedTileId, canDrag, handleSwapById]);
+
+  useEffect(() => {
+    setSelectedTileId(null);
+  }, [movementPhase?.index, movementPhase?.sequence]);
 
   // Auto-skip movement (for auto-play mode) - send skip moves to server
   const skipMovement = useCallback(() => {
@@ -280,7 +331,7 @@ export function useMovement({
             {`Move ${movementPhase.index + 1} of ${movementPhase.sequence.length} — Next mover: ${moverLabel}`}
           </div>
           <div style={{ fontSize: '0.85rem', color: '#444' }}>
-            Drag a tile you control onto another tile (or reserve) to swap them. When all moves complete, priority will flip.
+            Drag a tile you control onto another tile (or reserve), or click a source tile and then its destination, to swap them.
           </div>
         </div>
       </div>
@@ -291,9 +342,13 @@ export function useMovement({
     movementPhase,
     skipMovement,
     canDrag,
+    isTileSelected: (tileId) => selectedTileId === tileId,
+    onTileClick,
     onDragStart,
+    onDragEnd,
     onDragOver,
     onDrop,
+    dragPreview,
     handleSwapById,
     UI
   };

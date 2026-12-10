@@ -1,0 +1,2221 @@
+{
+  "options": {
+    "report": "medium2-match-training.json",
+    "out": "medium2-loss-diagnostics.json",
+    "alternatives": 8,
+    "tolerance": 3,
+    "maxGames": null,
+    "underperformRatio": 0.6,
+    "seed": 1,
+    "workers": 1
+  },
+  "losses": 15,
+  "causes": {
+    "formation": 10,
+    "underperformance-other": 3,
+    "other": 1,
+    "effects-removed": 1
+  },
+  "heroSummary": [
+    {
+      "hero": "Nature Golem",
+      "games": 5,
+      "underperformed": 2,
+      "diedRound1": 0,
+      "removedByEnemy": 2
+    },
+    {
+      "hero": "Priest",
+      "games": 5,
+      "underperformed": 2,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Prince",
+      "games": 3,
+      "underperformed": 2,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Elementalist",
+      "games": 2,
+      "underperformed": 2,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Necromancer",
+      "games": 2,
+      "underperformed": 2,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Bile Creature",
+      "games": 7,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 4
+    },
+    {
+      "hero": "Vampire",
+      "games": 2,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 1
+    },
+    {
+      "hero": "Bounty Hunter",
+      "games": 2,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Inn Keeper",
+      "games": 2,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Archer",
+      "games": 2,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Warrior",
+      "games": 1,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Cleric",
+      "games": 1,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Dragonling",
+      "games": 1,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 1
+    },
+    {
+      "hero": "Ninja",
+      "games": 1,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Summoner",
+      "games": 1,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    },
+    {
+      "hero": "Enchantress",
+      "games": 1,
+      "underperformed": 1,
+      "diedRound1": 0,
+      "removedByEnemy": 0
+    }
+  ],
+  "diagnoses": [
+    {
+      "game": 1,
+      "seed": 20261208,
+      "medium2Side": "player1",
+      "rounds": 5,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Huntress",
+          "slot": "main:0",
+          "actualWorth": 35,
+          "expectedWorth": 30.4,
+          "ratio": 1.15,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Gryphon",
+          "slot": "main:1",
+          "actualWorth": 35,
+          "expectedWorth": 42,
+          "ratio": 0.83,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Nature Golem",
+          "slot": "main:5",
+          "actualWorth": 26.3,
+          "expectedWorth": 45.3,
+          "ratio": 0.58,
+          "underperformed": true,
+          "diedRound": 5,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Werewolf",
+          "slot": "main:6",
+          "actualWorth": 26,
+          "expectedWorth": 36.6,
+          "ratio": 0.71,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Assassin",
+          "slot": "main:8",
+          "actualWorth": 66,
+          "expectedWorth": 35.1,
+          "ratio": 1.88,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 4,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Poison",
+              "round": 1,
+              "by": "Priest"
+            }
+          ]
+        },
+        {
+          "hero": "Prince",
+          "slot": "reserve:0",
+          "actualWorth": 11,
+          "expectedWorth": 21.7,
+          "ratio": 0.51,
+          "underperformed": true,
+          "diedRound": 3,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Troll",
+          "slot": "reserve:1",
+          "actualWorth": 22,
+          "expectedWorth": 32.2,
+          "ratio": 0.68,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Priest",
+          "debuffRemoval": 12,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 6,
+        "wins": 6,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 4,
+          "valueDelta": 13.22,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "princeID",
+              "slotType": "main",
+              "slotIndex": 7
+            },
+            {
+              "hero": "gryphonID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "trollID",
+              "slotType": "main",
+              "slotIndex": 6
+            },
+            {
+              "hero": "natureGolemID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "assassinID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "huntressID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            },
+            {
+              "hero": "werewolfID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 2,
+      "seed": 20261208,
+      "medium2Side": "player2",
+      "rounds": 5,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Assassin",
+          "slot": "main:0",
+          "actualWorth": 60,
+          "expectedWorth": 25.5,
+          "ratio": 2.36,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Poison Mage",
+          "slot": "main:1",
+          "actualWorth": 42.5,
+          "expectedWorth": 35.4,
+          "ratio": 1.2,
+          "underperformed": false,
+          "diedRound": 2,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Priest",
+          "slot": "main:4",
+          "actualWorth": 10.6,
+          "expectedWorth": 36.1,
+          "ratio": 0.29,
+          "underperformed": true,
+          "diedRound": 3,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Druid",
+          "slot": "main:5",
+          "actualWorth": 32,
+          "expectedWorth": 40.8,
+          "ratio": 0.78,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 3,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Rejuvenate",
+              "round": 2,
+              "by": "Sorceress"
+            }
+          ]
+        },
+        {
+          "hero": "Angel",
+          "slot": "main:8",
+          "actualWorth": 25.7,
+          "expectedWorth": 38.6,
+          "ratio": 0.67,
+          "underperformed": false,
+          "diedRound": 2,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Elementalist",
+          "slot": "reserve:0",
+          "actualWorth": 9,
+          "expectedWorth": 20.1,
+          "ratio": 0.45,
+          "underperformed": true,
+          "diedRound": 2,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Nature Golem",
+          "slot": "reserve:1",
+          "actualWorth": 28.6,
+          "expectedWorth": 36.2,
+          "ratio": 0.79,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 2,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Protective Growth",
+              "round": 5,
+              "by": "Sorceress"
+            }
+          ]
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Sorceress",
+          "debuffRemoval": 0,
+          "buffRemoval": 14.2
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 0,
+        "winsAny": 0,
+        "wins": 0,
+        "draws": 0,
+        "best": null
+      },
+      "cause": "underperformance-other"
+    },
+    {
+      "game": 4,
+      "seed": 20261209,
+      "medium2Side": "player2",
+      "rounds": 9,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Priest",
+          "slot": "main:1",
+          "actualWorth": 50.6,
+          "expectedWorth": 47.3,
+          "ratio": 1.07,
+          "underperformed": false,
+          "diedRound": 8,
+          "casts": 6,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Behemoth",
+          "slot": "main:5",
+          "actualWorth": 34.3,
+          "expectedWorth": 35.4,
+          "ratio": 0.97,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Fallen Angel",
+          "slot": "main:6",
+          "actualWorth": 34.6,
+          "expectedWorth": 32.5,
+          "ratio": 1.07,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 3,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Retribution",
+              "round": 4,
+              "by": "Thief"
+            }
+          ]
+        },
+        {
+          "hero": "Nature Golem",
+          "slot": "main:7",
+          "actualWorth": 25.7,
+          "expectedWorth": 44.7,
+          "ratio": 0.58,
+          "underperformed": true,
+          "diedRound": 4,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Zombie",
+          "slot": "main:8",
+          "actualWorth": 46,
+          "expectedWorth": 55.7,
+          "ratio": 0.83,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "King",
+          "slot": "reserve:0",
+          "actualWorth": 32.9,
+          "expectedWorth": 22.9,
+          "ratio": 1.44,
+          "underperformed": false,
+          "diedRound": 9,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Monk",
+          "slot": "reserve:1",
+          "actualWorth": 38.6,
+          "expectedWorth": 26.6,
+          "ratio": 1.45,
+          "underperformed": false,
+          "diedRound": 8,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Thief",
+          "debuffRemoval": 0,
+          "buffRemoval": 3.4
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 2,
+        "winsAny": 0,
+        "wins": 0,
+        "draws": 0,
+        "best": null
+      },
+      "cause": "underperformance-other"
+    },
+    {
+      "game": 5,
+      "seed": 20261210,
+      "medium2Side": "player1",
+      "rounds": 6,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Demon",
+          "slot": "main:2",
+          "actualWorth": 41.3,
+          "expectedWorth": 24.5,
+          "ratio": 1.69,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 7,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Warrior",
+          "slot": "main:3",
+          "actualWorth": 24.8,
+          "expectedWorth": 41.7,
+          "ratio": 0.6,
+          "underperformed": true,
+          "diedRound": 4,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Dark Mage",
+          "slot": "main:5",
+          "actualWorth": 18.5,
+          "expectedWorth": 28.4,
+          "ratio": 0.65,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Berserker",
+          "slot": "main:6",
+          "actualWorth": 20,
+          "expectedWorth": 30.4,
+          "ratio": 0.66,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Knight",
+          "slot": "main:7",
+          "actualWorth": 36.9,
+          "expectedWorth": 32.4,
+          "ratio": 1.14,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Werewolf",
+          "slot": "reserve:0",
+          "actualWorth": 34,
+          "expectedWorth": 29.1,
+          "ratio": 1.17,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Vampire",
+          "slot": "reserve:1",
+          "actualWorth": 18.7,
+          "expectedWorth": 24.1,
+          "ratio": 0.78,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [],
+      "formation": {
+        "sampled": 599,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 6,
+        "wins": 6,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 4,
+          "valueDelta": 19.54,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "vampireID",
+              "slotType": "main",
+              "slotIndex": 7
+            },
+            {
+              "hero": "berserkerID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "demonID",
+              "slotType": "main",
+              "slotIndex": 0
+            },
+            {
+              "hero": "darkMageID",
+              "slotType": "main",
+              "slotIndex": 1
+            },
+            {
+              "hero": "werewolfID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "knightID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            },
+            {
+              "hero": "warriorID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 8,
+      "seed": 20261211,
+      "medium2Side": "player2",
+      "rounds": 7,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Shield Maiden",
+          "slot": "main:0",
+          "actualWorth": 32.1,
+          "expectedWorth": 35.5,
+          "ratio": 0.9,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Axeman",
+          "slot": "main:2",
+          "actualWorth": 35.9,
+          "expectedWorth": 40.1,
+          "ratio": 0.89,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Priest",
+          "slot": "main:4",
+          "actualWorth": 32.5,
+          "expectedWorth": 52.1,
+          "ratio": 0.62,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 6,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Druid",
+          "slot": "main:5",
+          "actualWorth": 46,
+          "expectedWorth": 42,
+          "ratio": 1.1,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bile Creature",
+          "slot": "main:7",
+          "actualWorth": 42,
+          "expectedWorth": 45.4,
+          "ratio": 0.93,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 2,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Armor Melt",
+              "round": 2,
+              "by": "Monk"
+            },
+            {
+              "effect": "Armor Melt",
+              "round": 3,
+              "by": "Monk"
+            }
+          ]
+        },
+        {
+          "hero": "Water Golem",
+          "slot": "reserve:0",
+          "actualWorth": 41,
+          "expectedWorth": 46.3,
+          "ratio": 0.89,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Necromancer",
+          "slot": "reserve:1",
+          "actualWorth": 11.5,
+          "expectedWorth": 21.3,
+          "ratio": 0.54,
+          "underperformed": true,
+          "diedRound": 7,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Monk",
+          "debuffRemoval": 25.8,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 2,
+        "winsAny": 5,
+        "wins": 1,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 6,
+          "valueDelta": -2.35,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "priestID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "bileCreatureID",
+              "slotType": "main",
+              "slotIndex": 0
+            },
+            {
+              "hero": "shieldMaidenID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "druidID",
+              "slotType": "main",
+              "slotIndex": 8
+            },
+            {
+              "hero": "waterGolemID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "axemanID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            },
+            {
+              "hero": "necromancerID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 9,
+      "seed": 20261212,
+      "medium2Side": "player1",
+      "rounds": 6,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Bounty Hunter",
+          "slot": "main:0",
+          "actualWorth": 29.6,
+          "expectedWorth": 38.3,
+          "ratio": 0.77,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Druid",
+          "slot": "main:3",
+          "actualWorth": 31,
+          "expectedWorth": 49,
+          "ratio": 0.63,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Inn Keeper",
+          "slot": "main:4",
+          "actualWorth": 49,
+          "expectedWorth": 37,
+          "ratio": 1.32,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Berserker",
+          "slot": "main:6",
+          "actualWorth": 18,
+          "expectedWorth": 28.6,
+          "ratio": 0.63,
+          "underperformed": false,
+          "diedRound": 2,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Nature Golem",
+          "slot": "main:7",
+          "actualWorth": 30.6,
+          "expectedWorth": 49.9,
+          "ratio": 0.61,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Palace Guard",
+          "slot": "reserve:0",
+          "actualWorth": 18.8,
+          "expectedWorth": 18.8,
+          "ratio": 1,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Nephilim",
+          "slot": "reserve:1",
+          "actualWorth": 19.7,
+          "expectedWorth": 29.2,
+          "ratio": 0.67,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [],
+      "formation": {
+        "sampled": 599,
+        "tested": 8,
+        "testedSimilarValue": 0,
+        "winsAny": 0,
+        "wins": 0,
+        "draws": 0,
+        "best": null
+      },
+      "cause": "other"
+    },
+    {
+      "game": 10,
+      "seed": 20261212,
+      "medium2Side": "player2",
+      "rounds": 6,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Cleric",
+          "slot": "main:0",
+          "actualWorth": 23.1,
+          "expectedWorth": 42.6,
+          "ratio": 0.54,
+          "underperformed": true,
+          "diedRound": null,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Troll",
+          "slot": "main:4",
+          "actualWorth": 34,
+          "expectedWorth": 47.2,
+          "ratio": 0.72,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Witch Doctor",
+          "slot": "main:5",
+          "actualWorth": 22.6,
+          "expectedWorth": 31.1,
+          "ratio": 0.73,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 3,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Curse",
+              "round": 4,
+              "by": "Nature Golem"
+            }
+          ]
+        },
+        {
+          "hero": "Rock Golem",
+          "slot": "main:6",
+          "actualWorth": 23.4,
+          "expectedWorth": 29.3,
+          "ratio": 0.8,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Thief",
+          "slot": "main:7",
+          "actualWorth": 35.5,
+          "expectedWorth": 41.3,
+          "ratio": 0.86,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 6,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Burn",
+              "round": 2,
+              "by": "Nature Golem"
+            },
+            {
+              "effect": "Burn",
+              "round": 3,
+              "by": "Nature Golem"
+            }
+          ]
+        },
+        {
+          "hero": "Inn Keeper",
+          "slot": "reserve:0",
+          "actualWorth": 8,
+          "expectedWorth": 26.7,
+          "ratio": 0.3,
+          "underperformed": true,
+          "diedRound": null,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Berserker",
+          "slot": "reserve:1",
+          "actualWorth": 29,
+          "expectedWorth": 24.7,
+          "ratio": 1.17,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Nature Golem",
+          "debuffRemoval": 18.9,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 599,
+        "tested": 8,
+        "testedSimilarValue": 2,
+        "winsAny": 4,
+        "wins": 1,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 8,
+          "valueDelta": -1.12,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "witchDoctorID",
+              "slotType": "main",
+              "slotIndex": 6
+            },
+            {
+              "hero": "thiefID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "innKeeperID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "rockGolemID",
+              "slotType": "main",
+              "slotIndex": 8
+            },
+            {
+              "hero": "clericID",
+              "slotType": "main",
+              "slotIndex": 2
+            },
+            {
+              "hero": "trollID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            },
+            {
+              "hero": "berserkerID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 13,
+      "seed": 20261214,
+      "medium2Side": "player1",
+      "rounds": 7,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Angel",
+          "slot": "main:0",
+          "actualWorth": 62.6,
+          "expectedWorth": 42.8,
+          "ratio": 1.46,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Dark Mage",
+          "slot": "main:2",
+          "actualWorth": 26.5,
+          "expectedWorth": 24.6,
+          "ratio": 1.08,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Stonecased King",
+          "slot": "main:4",
+          "actualWorth": 31.2,
+          "expectedWorth": 36.2,
+          "ratio": 0.86,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bile Creature",
+          "slot": "main:7",
+          "actualWorth": 23,
+          "expectedWorth": 33.4,
+          "ratio": 0.69,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 2,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Burn",
+              "round": 3,
+              "by": "Priest"
+            },
+            {
+              "effect": "Burn",
+              "round": 4,
+              "by": "Priest"
+            }
+          ]
+        },
+        {
+          "hero": "Dragonling",
+          "slot": "main:8",
+          "actualWorth": 24,
+          "expectedWorth": 48,
+          "ratio": 0.5,
+          "underperformed": true,
+          "diedRound": 5,
+          "casts": 4,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Dragon Year",
+              "round": 3,
+              "by": "Thief"
+            },
+            {
+              "effect": "Dragon Year",
+              "round": 3,
+              "by": "Thief"
+            },
+            {
+              "effect": "Dragon Year",
+              "round": 4,
+              "by": "Thief"
+            }
+          ]
+        },
+        {
+          "hero": "Werewolf",
+          "slot": "reserve:0",
+          "actualWorth": 24,
+          "expectedWorth": 24.3,
+          "ratio": 0.99,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Dragon",
+          "slot": "reserve:1",
+          "actualWorth": 29,
+          "expectedWorth": 33.3,
+          "ratio": 0.87,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Thief",
+          "debuffRemoval": 0,
+          "buffRemoval": 43.2
+        },
+        {
+          "hero": "Priest",
+          "debuffRemoval": 12,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 599,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 6,
+        "wins": 6,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 6,
+          "valueDelta": 36.6,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "angelID",
+              "slotType": "main",
+              "slotIndex": 0
+            },
+            {
+              "hero": "bileCreatureID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "dragonlingID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "stonecasedKingID",
+              "slotType": "main",
+              "slotIndex": 1
+            },
+            {
+              "hero": "dragonID",
+              "slotType": "main",
+              "slotIndex": 6
+            },
+            {
+              "hero": "darkMageID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            },
+            {
+              "hero": "werewolfID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 14,
+      "seed": 20261214,
+      "medium2Side": "player2",
+      "rounds": 14,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Bile Creature",
+          "slot": "main:2",
+          "actualWorth": 67,
+          "expectedWorth": 61.5,
+          "ratio": 1.09,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Priest",
+          "slot": "main:4",
+          "actualWorth": 35.6,
+          "expectedWorth": 48.2,
+          "ratio": 0.74,
+          "underperformed": false,
+          "diedRound": 13,
+          "casts": 12,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Druid",
+          "slot": "main:5",
+          "actualWorth": 43,
+          "expectedWorth": 51,
+          "ratio": 0.84,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Werewolf",
+          "slot": "main:6",
+          "actualWorth": 36,
+          "expectedWorth": 40.9,
+          "ratio": 0.88,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Nature Golem",
+          "slot": "main:7",
+          "actualWorth": 73.7,
+          "expectedWorth": 45.6,
+          "ratio": 1.62,
+          "underperformed": false,
+          "diedRound": 14,
+          "casts": 14,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Burn",
+              "round": 7,
+              "by": "Fire Golem"
+            },
+            {
+              "effect": "Burn",
+              "round": 8,
+              "by": "Fire Golem"
+            }
+          ]
+        },
+        {
+          "hero": "Ninja",
+          "slot": "reserve:0",
+          "actualWorth": 8.5,
+          "expectedWorth": 18.1,
+          "ratio": 0.47,
+          "underperformed": true,
+          "diedRound": 5,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Samurai",
+          "slot": "reserve:1",
+          "actualWorth": 22.8,
+          "expectedWorth": 27.2,
+          "ratio": 0.84,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [],
+      "formation": {
+        "sampled": 599,
+        "tested": 8,
+        "testedSimilarValue": 1,
+        "winsAny": 5,
+        "wins": 1,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 13,
+          "valueDelta": -0.87,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "ninjaID",
+              "slotType": "main",
+              "slotIndex": 1
+            },
+            {
+              "hero": "druidID",
+              "slotType": "main",
+              "slotIndex": 8
+            },
+            {
+              "hero": "werewolfID",
+              "slotType": "main",
+              "slotIndex": 0
+            },
+            {
+              "hero": "priestID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "bileCreatureID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "natureGolemID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            },
+            {
+              "hero": "samuraiID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 18,
+      "seed": 20261216,
+      "medium2Side": "player2",
+      "rounds": 6,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Werewolf",
+          "slot": "main:0",
+          "actualWorth": 45,
+          "expectedWorth": 38.9,
+          "ratio": 1.16,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 3,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Bleed",
+              "round": 4,
+              "by": "Alchemist"
+            }
+          ]
+        },
+        {
+          "hero": "Knight",
+          "slot": "main:1",
+          "actualWorth": 49.9,
+          "expectedWorth": 35.8,
+          "ratio": 1.39,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Elementalist",
+          "slot": "main:2",
+          "actualWorth": 9,
+          "expectedWorth": 29.1,
+          "ratio": 0.31,
+          "underperformed": true,
+          "diedRound": 3,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bile Creature",
+          "slot": "main:7",
+          "actualWorth": 21,
+          "expectedWorth": 50.3,
+          "ratio": 0.42,
+          "underperformed": true,
+          "diedRound": 2,
+          "casts": 1,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Armor Melt",
+              "round": 4,
+              "by": "Alchemist"
+            }
+          ]
+        },
+        {
+          "hero": "Huntress",
+          "slot": "main:8",
+          "actualWorth": 28,
+          "expectedWorth": 39.2,
+          "ratio": 0.71,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 6,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Summoner",
+          "slot": "reserve:0",
+          "actualWorth": 9,
+          "expectedWorth": 20,
+          "ratio": 0.45,
+          "underperformed": true,
+          "diedRound": 4,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Enchantress",
+          "slot": "reserve:1",
+          "actualWorth": 15,
+          "expectedWorth": 38.1,
+          "ratio": 0.39,
+          "underperformed": true,
+          "diedRound": 4,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Alchemist",
+          "debuffRemoval": 18.9,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 2,
+        "winsAny": 0,
+        "wins": 0,
+        "draws": 0,
+        "best": null
+      },
+      "cause": "effects-removed"
+    },
+    {
+      "game": 19,
+      "seed": 20261217,
+      "medium2Side": "player1",
+      "rounds": 4,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Priest",
+          "slot": "main:0",
+          "actualWorth": 10.6,
+          "expectedWorth": 46.9,
+          "ratio": 0.23,
+          "underperformed": true,
+          "diedRound": 4,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Druid",
+          "slot": "main:3",
+          "actualWorth": 30,
+          "expectedWorth": 45.5,
+          "ratio": 0.66,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 3,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Rejuvenate",
+              "round": 3,
+              "by": "Sorceress"
+            },
+            {
+              "effect": "Rejuvenate",
+              "round": 4,
+              "by": "Sorceress"
+            }
+          ]
+        },
+        {
+          "hero": "Dark Knight",
+          "slot": "main:4",
+          "actualWorth": 21.6,
+          "expectedWorth": 28.5,
+          "ratio": 0.76,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Witch Doctor",
+          "slot": "main:7",
+          "actualWorth": 59.6,
+          "expectedWorth": 40.7,
+          "ratio": 1.46,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Rogue",
+          "slot": "main:8",
+          "actualWorth": 29,
+          "expectedWorth": 20.7,
+          "ratio": 1.4,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Paladin",
+          "slot": "reserve:0",
+          "actualWorth": 16,
+          "expectedWorth": 22.4,
+          "ratio": 0.71,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Blood Mage",
+          "slot": "reserve:1",
+          "actualWorth": 23.5,
+          "expectedWorth": 34.2,
+          "ratio": 0.69,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Sorceress",
+          "debuffRemoval": 0,
+          "buffRemoval": 17
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 4,
+        "wins": 4,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 6,
+          "valueDelta": 9.96,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "bloodmageID",
+              "slotType": "main",
+              "slotIndex": 8
+            },
+            {
+              "hero": "rogueID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "druidID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "priestID",
+              "slotType": "main",
+              "slotIndex": 7
+            },
+            {
+              "hero": "witchDoctorID",
+              "slotType": "main",
+              "slotIndex": 1
+            },
+            {
+              "hero": "darkKnightID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            },
+            {
+              "hero": "paladinID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 25,
+      "seed": 20261220,
+      "medium2Side": "player1",
+      "rounds": 7,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Tinkerer",
+          "slot": "main:1",
+          "actualWorth": 27.6,
+          "expectedWorth": 38.3,
+          "ratio": 0.72,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Lancer",
+          "slot": "main:3",
+          "actualWorth": 34.9,
+          "expectedWorth": 34.5,
+          "ratio": 1.01,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Bleed",
+              "round": 1,
+              "by": "Inn Keeper"
+            },
+            {
+              "effect": "Bleed",
+              "round": 5,
+              "by": "Inn Keeper"
+            }
+          ]
+        },
+        {
+          "hero": "Dragon",
+          "slot": "main:4",
+          "actualWorth": 33,
+          "expectedWorth": 32.8,
+          "ratio": 1.01,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Vampire",
+          "slot": "main:7",
+          "actualWorth": 21.7,
+          "expectedWorth": 36.3,
+          "ratio": 0.6,
+          "underperformed": true,
+          "diedRound": 4,
+          "casts": 6,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Bleed",
+              "round": 1,
+              "by": "Inn Keeper"
+            },
+            {
+              "effect": "Bleed",
+              "round": 1,
+              "by": "Inn Keeper"
+            },
+            {
+              "effect": "Bleed",
+              "round": 2,
+              "by": "Inn Keeper"
+            }
+          ]
+        },
+        {
+          "hero": "Jester",
+          "slot": "main:8",
+          "actualWorth": 26.6,
+          "expectedWorth": 25.8,
+          "ratio": 1.03,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Prince",
+          "slot": "reserve:0",
+          "actualWorth": 28,
+          "expectedWorth": 18.4,
+          "ratio": 1.52,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Archer",
+          "slot": "reserve:1",
+          "actualWorth": 8.5,
+          "expectedWorth": 16.4,
+          "ratio": 0.52,
+          "underperformed": true,
+          "diedRound": 3,
+          "casts": 0,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Inn Keeper",
+          "debuffRemoval": 30,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 8,
+        "wins": 8,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 3,
+          "valueDelta": 6.36,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "archerID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "dragonID",
+              "slotType": "main",
+              "slotIndex": 1
+            },
+            {
+              "hero": "lancerID",
+              "slotType": "main",
+              "slotIndex": 8
+            },
+            {
+              "hero": "vampireID",
+              "slotType": "main",
+              "slotIndex": 7
+            },
+            {
+              "hero": "princeID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "tinkererID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            },
+            {
+              "hero": "jesterID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 27,
+      "seed": 20261221,
+      "medium2Side": "player1",
+      "rounds": 7,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "King",
+          "slot": "main:0",
+          "actualWorth": 28.9,
+          "expectedWorth": 27,
+          "ratio": 1.07,
+          "underperformed": false,
+          "diedRound": null,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Angel",
+          "slot": "main:3",
+          "actualWorth": 38.7,
+          "expectedWorth": 42.4,
+          "ratio": 0.91,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 6,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Necromancer",
+          "slot": "main:4",
+          "actualWorth": 11.5,
+          "expectedWorth": 23.3,
+          "ratio": 0.49,
+          "underperformed": true,
+          "diedRound": 5,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bile Creature",
+          "slot": "main:6",
+          "actualWorth": 104.7,
+          "expectedWorth": 46,
+          "ratio": 2.28,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": [
+            {
+              "effect": "Acid",
+              "round": 6,
+              "by": "Monk"
+            }
+          ]
+        },
+        {
+          "hero": "Dragon",
+          "slot": "main:8",
+          "actualWorth": 30,
+          "expectedWorth": 37.5,
+          "ratio": 0.8,
+          "underperformed": false,
+          "diedRound": 2,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Shield Maiden",
+          "slot": "reserve:0",
+          "actualWorth": 35.1,
+          "expectedWorth": 33.4,
+          "ratio": 1.05,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 6,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Blood Mage",
+          "slot": "reserve:1",
+          "actualWorth": 45.5,
+          "expectedWorth": 25.6,
+          "ratio": 1.78,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [
+        {
+          "hero": "Monk",
+          "debuffRemoval": 21,
+          "buffRemoval": 0
+        }
+      ],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 6,
+        "wins": 6,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 5,
+          "valueDelta": 15.33,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "bloodmageID",
+              "slotType": "main",
+              "slotIndex": 7
+            },
+            {
+              "hero": "dragonID",
+              "slotType": "main",
+              "slotIndex": 6
+            },
+            {
+              "hero": "angelID",
+              "slotType": "main",
+              "slotIndex": 3
+            },
+            {
+              "hero": "bileCreatureID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "shieldMaidenID",
+              "slotType": "main",
+              "slotIndex": 5
+            },
+            {
+              "hero": "kingID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            },
+            {
+              "hero": "necromancerID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 45,
+      "seed": 20261230,
+      "medium2Side": "player1",
+      "rounds": 7,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Paladin",
+          "slot": "main:0",
+          "actualWorth": 18,
+          "expectedWorth": 27.1,
+          "ratio": 0.66,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Thief",
+          "slot": "main:1",
+          "actualWorth": 29.5,
+          "expectedWorth": 39,
+          "ratio": 0.76,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bile Creature",
+          "slot": "main:3",
+          "actualWorth": 56,
+          "expectedWorth": 56.3,
+          "ratio": 1,
+          "underperformed": false,
+          "diedRound": 3,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Gryphon",
+          "slot": "main:5",
+          "actualWorth": 34,
+          "expectedWorth": 39.9,
+          "ratio": 0.85,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bounty Hunter",
+          "slot": "main:7",
+          "actualWorth": 13.6,
+          "expectedWorth": 29.9,
+          "ratio": 0.46,
+          "underperformed": true,
+          "diedRound": 2,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Titan",
+          "slot": "reserve:0",
+          "actualWorth": 23,
+          "expectedWorth": 29,
+          "ratio": 0.79,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Blood Mage",
+          "slot": "reserve:1",
+          "actualWorth": 30.5,
+          "expectedWorth": 31.7,
+          "ratio": 0.96,
+          "underperformed": false,
+          "diedRound": 6,
+          "casts": 3,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [],
+      "formation": {
+        "sampled": 600,
+        "tested": 8,
+        "testedSimilarValue": 8,
+        "winsAny": 4,
+        "wins": 4,
+        "draws": 0,
+        "best": {
+          "outcome": "medium2",
+          "rounds": 7,
+          "valueDelta": 3.65,
+          "similarValue": true,
+          "arrangement": [
+            {
+              "hero": "bountyHunterID",
+              "slotType": "main",
+              "slotIndex": 0
+            },
+            {
+              "hero": "gryphonID",
+              "slotType": "main",
+              "slotIndex": 1
+            },
+            {
+              "hero": "titanID",
+              "slotType": "main",
+              "slotIndex": 6
+            },
+            {
+              "hero": "bloodmageID",
+              "slotType": "main",
+              "slotIndex": 2
+            },
+            {
+              "hero": "thiefID",
+              "slotType": "main",
+              "slotIndex": 4
+            },
+            {
+              "hero": "bileCreatureID",
+              "slotType": "reserve",
+              "slotIndex": 0
+            },
+            {
+              "hero": "paladinID",
+              "slotType": "reserve",
+              "slotIndex": 1
+            }
+          ]
+        }
+      },
+      "cause": "formation"
+    },
+    {
+      "game": 48,
+      "seed": 20261231,
+      "medium2Side": "player2",
+      "rounds": 7,
+      "reproduced": true,
+      "medium2Heroes": [
+        {
+          "hero": "Troll",
+          "slot": "main:1",
+          "actualWorth": 31,
+          "expectedWorth": 48.5,
+          "ratio": 0.64,
+          "underperformed": false,
+          "diedRound": 4,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Bile Creature",
+          "slot": "main:2",
+          "actualWorth": 72,
+          "expectedWorth": 41.5,
+          "ratio": 1.74,
+          "underperformed": false,
+          "diedRound": 5,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Axeman",
+          "slot": "main:5",
+          "actualWorth": 37.9,
+          "expectedWorth": 39.2,
+          "ratio": 0.97,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 8,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Gryphon",
+          "slot": "main:6",
+          "actualWorth": 27,
+          "expectedWorth": 38,
+          "ratio": 0.71,
+          "underperformed": false,
+          "diedRound": 2,
+          "casts": 1,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Prince",
+          "slot": "main:7",
+          "actualWorth": 18,
+          "expectedWorth": 38.9,
+          "ratio": 0.46,
+          "underperformed": true,
+          "diedRound": 6,
+          "casts": 5,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Shield Maiden",
+          "slot": "reserve:0",
+          "actualWorth": 26.1,
+          "expectedWorth": 29.8,
+          "ratio": 0.88,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 4,
+          "effectsRemovedByEnemy": []
+        },
+        {
+          "hero": "Archer",
+          "slot": "reserve:1",
+          "actualWorth": 17.5,
+          "expectedWorth": 21.9,
+          "ratio": 0.8,
+          "underperformed": false,
+          "diedRound": 7,
+          "casts": 2,
+          "effectsRemovedByEnemy": []
+        }
+      ],
+      "enemyRemovers": [],
+      "formation": {
+        "sampled": 599,
+        "tested": 8,
+        "testedSimilarValue": 0,
+        "winsAny": 8,
+        "wins": 0,
+        "draws": 0,
+        "best": null
+      },
+      "cause": "underperformance-other"
+    }
+  ]
+}

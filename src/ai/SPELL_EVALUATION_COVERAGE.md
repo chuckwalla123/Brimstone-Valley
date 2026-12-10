@@ -30,6 +30,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Bat Swarm | `batSwarm` | board | type=attackPower, value=4 | — | onlyApplyToWithEffect | Covered |
 | Battle | `battle` | projectile, highestHealth | type=attackPower, value=0 | — | — | Partial |
 | Battle Formation | `battleFormation` | column, middleRow | type=attackPower, value=5 | — | — | Covered |
+| Battle Orders | `battleOrders` | board | — | — | deltaEnergy | Covered |
 | Bear Swipe | `bearSwipe` | highestSpeed | type=attackPower, value=4 | — | — | Covered |
 | Benevolence | `benevolence` | nearest | — | — | increaseCastsBy | Partial |
 | Berserk | `berserk` | highestHealth | type=attackPower, value=3, addCasterMissingHealthHalf=true | — | — | Covered |
@@ -54,6 +55,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Cleanse | `cleanse` | mostDebuffs | — | — | removeTopDebuff, healIfRemoved | Partial |
 | Cleansing Water | `cleansingWater` | adjacentToSelf | — | — | removeTopDebuff | Covered |
 | Cleave | `cleave` | frontmostRowWithHero | type=attackPower, value=5 | — | — | Covered |
+| Clobber | `clobber` | lowestSpeed | type=attackPower, value=5 | — | — | Covered |
 | Club Smash | `clubSmash` | highestHealth | type=attackPower, value=6 | Armor Break | — | Covered |
 | Combo | `combo` | lowestHealth, lastResolvedTarget | type=attackPower, value=3 | — | conditionalSecondaryOnWouldKill | Partial |
 | Cone of Cold | `coneOfCold` | frontTwoRows | type=attackPower, value=4 | — | applyEffectWithChance | Partial |
@@ -73,19 +75,22 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Dark Slash | `darkSlash` | highestHealth | type=attackPower, value=3, ignoreArmor=true | — | — | Covered |
 | Dead Eye | `deadEye` | projectile | type=attackPower, value=10 | — | — | Covered |
 | Deadly Fist | `deadlyFist` | highestHealth | type=attackPower, value=8, armorMultiplier=2 | — | — | Covered |
+| Death from Above | `deathFromAbove` | slowestInBackmostRow | type=attackPower, value=7 | — | — | Covered |
 | Death Pact | `deathPact` | self | — | Death Pact | — | Covered |
 | Decree Of Hatred | `decreeOfHatred` | projectile, projectile, projectile | type=attackPower, value=5 | — | — | Covered |
 | Defend | `defend` | self | — | Defend | — | Covered |
 | Demoralizing Blow | `demoralizingBlow` | mostBuffs | type=attackPower, value=4 | — | removeTopPositiveEffect | Covered |
+| Disease | `disease` | self | — | Disease | — | Partial |
 | Dragon Fangs | `dragonFangs` | highestHealth | type=attackPower, value=4 | — | — | Covered |
 | Dragon's Breath | `dragonsBreath` | column, self | type=attackPower, value=1 | — | secondaryHeal, applyEffectToSelf | Partial |
 | Dragon's Claw | `dragonsClaw` | leastArmor | type=attackPower, value=3 | — | — | Covered |
 | Drain | `drain` | highestArmor, self | type=attackPower, value=5, ignoreArmor=true | — | secondaryHeal | Covered |
 | Duality Strike | `dualityStrike` | highestHealth | type=attackPower, value=6 | — | healCasterEqualToDamage | Partial |
 | Duel | `duel` | highestHealth | type=attackPower, value=7 | — | targetRetaliatesIfSpeedAbove | Partial |
+| Eat Brains | `eatBrains` | column | — | — | deltaEnergy | Covered |
 | Elixir | `elixir` | mostDebuffs | — | Elixir | removeDebuffs | Partial |
 | Enchant Dexterity | `enchantDexterity` | leastSpeedAndArmor | type=healPower, value=2 | Dexterity | — | Covered |
-| Enchant Stamina | `enchantStamina` | leastEffects | — | Regen | — | Covered |
+| Enchant Stamina | `enchantStamina` | leastEffects | type=healPower, value=1 | Regen | — | Covered |
 | Enchant Strength | `enchantStrength` | leastEffects | — | Strength | — | Covered |
 | Energy Blast | `energyBlast` | highestEnergy | — | — | deltaEnergy | Covered |
 | Energy Wave | `energyWave` | projectile | type=attackPower, value=8 | — | deltaEnergy | Covered |
@@ -95,7 +100,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Etherium | `etherium` | highestEnergy | — | Fade | — | Covered |
 | Execute | `execute` | lowestHealth | type=attackPower, value=2, addTargetMissingHealth=true, maxValue=25 | — | — | Covered |
 | Exorcism | `exorcism` | mostDebuffs | — | — | removeTopDebuff, damageEffectApplier | Partial |
-| Experimental Toxin | `experimentalToxin` | leastArmor | type=roll, base=1, die=6 | — | — | Covered |
+| Experimental Toxin | `experimentalToxin` | leastArmor | type=roll, base=1, die=4 | — | — | Covered |
 | Fade | `fade` | self | — | Fade | — | Covered |
 | Fan | `fan` | frontmostRowWithHero | — | — | moveRowBack | Partial |
 | Field Upgrade | `fieldUpgrade` | highestSpeedLeastEffects | — | Field Upgrade | — | Covered |
@@ -105,6 +110,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Flame Thrower | `flameThrower` | column | type=attackPower, value=4 | Burn | — | Covered |
 | Flank | `flank` | rowWithMostHeroes | type=attackPower, value=5 | — | — | Covered |
 | Flex | `flex` | highestHealth | type=attackPower, value=3 | — | conditionalOnTargetVsCasterHealth | Partial |
+| Flying Slam | `flyingSlam` | gridWithMostHeroes | type=attackPower, value=5 | — | — | Covered |
 | Force Blast | `forceBlast` | highestArmor | type=attackPower, value=9 | — | deltaEnergy | Covered |
 | Forked Lightning | `forkedLightning` | nearest | type=attackPower, value=5 | — | — | Covered |
 | Fruit Of The Vine | `fruitOfTheVine` | lowestHealth | type=healPower, value=6 | — | damageCaster | Partial |
@@ -181,6 +187,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Retribution | `retribution` | self | — | Retribution | — | Covered |
 | Revive | `revive` | nearestDeadAlly | — | — | revive | Covered |
 | Ritual | `ritual` | middleRow | type=healPower, value=2 | — | deltaEnergy | Covered |
+| RNG Slash | `rngSlash` | highestHealth | type=roll, base=3, die=3 | — | — | Covered |
 | Roar | `roar` | self | — | Power | — | Covered |
 | Rock Smash | `rockSmash` | highestHealth | type=attackPower, value=5 | — | — | Covered |
 | Scythe's Harvest | `reapersHarvest` | backmostRowWithHero | type=attackPower, value=5 | — | — | Covered |
@@ -198,7 +205,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Sneak Attack | `sneakAttack` | reverseBook | type=attackPower, value=5 | — | — | Covered |
 | Soul Crush | `soulCrush` | highestArmor | type=attackPower, value=3, ignoreArmor=true, addTargetArmor=true | — | — | Covered |
 | Soul Drain | `soulDrain` | highestEnergy, self | type=attackPower, value=3, ignoreArmor=true | — | secondaryHeal | Partial |
-| Soul Link | `soulLink` | self | — | Soul Link | — | Covered |
+| Soul Link | `soulLink` | nearest | — | Soul Link | — | Covered |
 | Spear | `spear` | projectile | type=attackPower, value=8 | — | — | Covered |
 | Special Brew | `specialBrew` | backRow | — | — | deltaEnergy | Covered |
 | Spook | `spook` | projectile | type=attackPower, value=3, ignoreArmor=true | — | moveToFurthestFromCaster | Partial |
@@ -214,6 +221,7 @@ EasyAI resolves targets with the same `resolveTargets` function used by gameplay
 | Swiftness | `swiftness` | highestHealth | type=attackPower, value=18, ignoreSpellPower=true, divideByTargetSpeed=true, roundUp=true | — | — | Covered |
 | Table Tilt | `tableTilt` | board | — | — | moveAllToCasterRightmostAvailableAndDamageByDistance | Partial |
 | Tail Whip | `tailWhip` | frontmostRowWithHero, self | type=attackPower, value=2 | — | secondaryHeal, applyEffectToSelf | Partial |
+| Talon Swipe | `talonSwipe` | nearest | type=attackPower, value=3 | Bleed | — | Covered |
 | Throw Boulder | `throwBoulder` | projectile, self | type=attackPower, value=5 | — | — | Partial |
 | Throw Rock | `throwRock` | projectile, self | type=attackPower, value=2 | — | — | Partial |
 | Tidal Wave | `tidalWave` | frontmostRowWithHero | type=attackPower, value=4 | — | — | Covered |

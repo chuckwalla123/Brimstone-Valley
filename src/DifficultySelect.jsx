@@ -5,6 +5,7 @@ export default function DifficultySelect({ onSelectDifficulty, onBack }) {
     { id: 'super-easy', name: 'Super Easy', color: '#4caf50' },
     { id: 'easy', name: 'Easy', color: '#2196f3' },
     { id: 'medium', name: 'Medium', color: '#ff9800' },
+    { id: 'medium2', name: 'Medium 2 (Experimental)', color: '#d66c24' },
     { id: 'hard', name: 'Hard', color: '#888', disabled: true },
   ];
 

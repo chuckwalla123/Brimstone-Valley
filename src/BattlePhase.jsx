@@ -33,6 +33,7 @@ import { SPELL_CONFIG } from './spellConfigs';
 import { getSpellById } from './spells.js';
 import { useMovement } from './movement';
 import { getEffectByName } from './effects.js';
+import { hydrateBattleWireStep } from '../shared/battleWire.js';
 import useAnimations from './animations/useAnimations';
 import { getAI } from './ai';
 import getAssetPath from './utils/assetPath';
@@ -101,6 +102,48 @@ function ChromaKeyImage({ src, alt, style, enabled = false, tolerance = BG_TRANS
   }, [rawSrc, enabled, tolerance]);
 
   return <img src={resolvedSrc} alt={alt} style={style} />;
+}
+
+function BattleDragPreview({ preview }) {
+  if (!preview?.hero || !Number.isFinite(preview.x) || !Number.isFinite(preview.y)) return null;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        left: 0,
+        top: 0,
+        transform: `translate(${preview.x - 48}px, ${preview.y - 58}px)`,
+        width: 96,
+        height: 116,
+        overflow: 'hidden',
+        border: '2px solid #90caf9',
+        borderRadius: 8,
+        background: '#1b1b1b',
+        boxShadow: '0 8px 18px rgba(0, 0, 0, 0.6)',
+        opacity: 0.65,
+        pointerEvents: 'none',
+        zIndex: 10000,
+      }}
+    >
+      {preview.hero.image ? <img src={getAssetPath(preview.hero.image)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+      <span style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        padding: '4px',
+        background: 'rgba(0, 0, 0, 0.7)',
+        color: '#fff',
+        fontSize: 12,
+        fontWeight: 700,
+        textAlign: 'center',
+      }}
+      >
+        {preview.hero.name}
+      </span>
+    </div>
+  );
 }
 
 function boardNameToSide(boardName) {
@@ -335,6 +378,7 @@ function SmallTile({ tile, movement, player, index, isReserve = false, events = 
   const boardToken = isReserve ? `${player}:reserve:${index}` : `${player}:${index}`;
   const draggable = movement?.canDrag ? movement.canDrag({ ...tile, player }) : false;
   const canDragHero = !!(draggable && tile && tile.hero && !tile._dead);
+  const isSelected = !!(movement?.isTileSelected && movement.isTileSelected(token));
   const [hover, setHover] = useState(false);
   const effectPrecast = effectPrecastMap ? effectPrecastMap[boardToken] : null;
 
@@ -342,15 +386,17 @@ function SmallTile({ tile, movement, player, index, isReserve = false, events = 
     return (
       <div className="bp-tile-row">
         <div
-          className={`db-tile db-tile-empty ${hover ? 'db-tile-can-drop' : ''}`}
+          className={`db-tile db-tile-empty ${hover ? 'db-tile-can-drop' : ''} ${isSelected ? 'db-tile-selected' : ''}`}
           data-token={token}
           data-board-token={boardToken}
           draggable={draggable}
           onDragStart={e => movement?.onDragStart && movement.onDragStart(e, token)}
+          onDragEnd={() => movement?.onDragEnd && movement.onDragEnd()}
           onDragOver={e => { movement?.onDragOver && movement.onDragOver(e); e.preventDefault(); }}
           onDragEnter={e => { setHover(true); e.preventDefault(); onHoverTile && onHoverTile(tile, player, index); }}
           onDragLeave={e => { setHover(false); onUnhoverTile && onUnhoverTile(); }}
           onDrop={e => { setHover(false); movement?.onDrop && movement.onDrop(e, token); }}
+          onClick={() => movement?.onTileClick && movement.onTileClick({ ...tile, player }, token)}
           title={isReserve ? 'Reserve' : (isMineTile ? 'Mine' : 'Empty')}
           onMouseEnter={() => { setHover(true); onHoverTile && onHoverTile(tile, player, index); }}
           onMouseLeave={() => { setHover(false); onUnhoverTile && onUnhoverTile(); }}
@@ -374,15 +420,17 @@ function SmallTile({ tile, movement, player, index, isReserve = false, events = 
     return (
       <div className="bp-tile-row">
         <div
-          className={`db-tile db-tile-dead ${hover ? 'db-tile-can-drop' : ''}`}
+          className={`db-tile db-tile-dead ${hover ? 'db-tile-can-drop' : ''} ${isSelected ? 'db-tile-selected' : ''}`}
           data-token={token}
           data-board-token={boardToken}
           draggable={draggable}
           onDragStart={e => movement?.onDragStart && movement.onDragStart(e, token)}
+          onDragEnd={() => movement?.onDragEnd && movement.onDragEnd()}
           onDragOver={e => { movement?.onDragOver && movement.onDragOver(e); e.preventDefault(); }}
           onDragEnter={e => { setHover(true); e.preventDefault(); onHoverTile && onHoverTile(tile, player, index); }}
           onDragLeave={e => { setHover(false); onUnhoverTile && onUnhoverTile(); }}
           onDrop={e => { setHover(false); movement?.onDrop && movement.onDrop(e, token); }}
+          onClick={() => movement?.onTileClick && movement.onTileClick({ ...tile, player }, token)}
           title={`Dead: ${name}`}
           onMouseEnter={() => { setHover(true); onHoverTile && onHoverTile(tile, player, index); }}
           onMouseLeave={() => { setHover(false); onUnhoverTile && onUnhoverTile(); }}
@@ -432,15 +480,17 @@ function SmallTile({ tile, movement, player, index, isReserve = false, events = 
     return (
     <div className="bp-tile-row">
       <div
-        className={`db-tile db-tile-occupied ${canDragHero ? 'db-tile-can-drag' : ''} ${hover ? 'db-tile-highlight-over' : ''} ${((events||[]).some(ev=>ev.kind==='cast' || ev.kind==='precast')) ? 'bp-cast-glow' : ''} ${((events||[]).some(ev=>ev.kind==='damage')) ? 'bp-damage-shake' : ''} ${((events||[]).some(ev=>ev.kind==='heal')) ? 'bp-heal-glow' : ''} ${((events||[]).some(ev=>ev.kind==='effect-glow')) ? 'bp-effect-glow' : ''} ${((events||[]).some(ev=>ev.kind==='augment-glow')) ? 'bp-augment-glow' : ''}`}
+        className={`db-tile db-tile-occupied ${canDragHero ? 'db-tile-can-drag' : ''} ${hover ? 'db-tile-highlight-over' : ''} ${isSelected ? 'db-tile-selected' : ''} ${((events||[]).some(ev=>ev.kind==='cast' || ev.kind==='precast')) ? 'bp-cast-glow' : ''} ${((events||[]).some(ev=>ev.kind==='damage')) ? 'bp-damage-shake' : ''} ${((events||[]).some(ev=>ev.kind==='heal')) ? 'bp-heal-glow' : ''} ${((events||[]).some(ev=>ev.kind==='effect-glow')) ? 'bp-effect-glow' : ''} ${((events||[]).some(ev=>ev.kind==='augment-glow')) ? 'bp-augment-glow' : ''}`}
         data-token={token}
         data-board-token={boardToken}
         draggable={draggable}
         onDragStart={e => movement?.onDragStart && movement.onDragStart(e, token)}
+        onDragEnd={() => movement?.onDragEnd && movement.onDragEnd()}
         onDragOver={e => { movement?.onDragOver && movement.onDragOver(e); e.preventDefault(); }}
         onDragEnter={e => { setHover(true); onHoverTile && onHoverTile(tile, player, index); }}
         onDragLeave={e => { setHover(false); onUnhoverTile && onUnhoverTile(); }}
         onDrop={e => { setHover(false); movement?.onDrop && movement.onDrop(e, token); }}
+        onClick={() => movement?.onTileClick && movement.onTileClick({ ...tile, player }, token)}
         onMouseEnter={() => { setHover(true); onHoverTile && onHoverTile(tile, player, index); }}
         onMouseLeave={() => { setHover(false); onUnhoverTile && onUnhoverTile(); }}
         onWheel={e => { onTileWheel && onTileWheel(e); }}
@@ -640,6 +690,8 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
   const lastEmoteTimeRef = useRef(0);
   const lastAnimationDelayRef = useRef(0);
   const pendingServerGameStateRef = useRef(null);
+  const battleWireStateRef = useRef(null);
+  const battleWireBatchIdRef = useRef(null);
   const lastAnimMsRef = useRef(1200);
   const animationEndTimeRef = useRef(0);
   const [log, setLog] = useState([]);
@@ -874,7 +926,21 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
   useEffect(() => {
     if (socket) {
       socket.on('step', (action) => {
-        enqueueAnimation(action);
+        const batchId = action?.battleWireBatchId || null;
+        if (action?.stateDelta && (!battleWireStateRef.current || (batchId && batchId !== battleWireBatchIdRef.current))) {
+          socket.emit('requestBattleStepSync');
+          return;
+        }
+        const hydratedAction = hydrateBattleWireStep(action, battleWireStateRef.current);
+        if (!hydratedAction) {
+          socket.emit('requestBattleStepSync');
+          return;
+        }
+        if (hydratedAction.state) {
+          battleWireStateRef.current = hydratedAction.state;
+          if (batchId) battleWireBatchIdRef.current = batchId;
+        }
+        enqueueAnimation(hydratedAction);
       });
     }
     return () => {
@@ -883,6 +949,12 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
       }
     };
   }, [socket]);
+
+  useEffect(() => {
+    if (socket && gameState?.phase === 'battle') {
+      socket.emit('requestBattleStepSync');
+    }
+  }, [socket, gameState?.phase]);
 
   // Ensure fixed-positional reserve heroes receive their starting reserve energy
   useEffect(() => {
@@ -1035,7 +1107,7 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
     }) : null
   });
 
-  // Notify server when movement completes so it can persist the new boards.
+  // The server applies each accepted movement action, so completion only requests its authoritative state.
   const prevMovementRef = useRef(null);
   useEffect(() => {
     if (gameState?.movementPhase) return;
@@ -1043,17 +1115,9 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
     const current = movement?.movementPhase || null;
     prevMovementRef.current = current;
     if (prev && !current && phase === 'ready' && socket) {
-      socket.emit('movementComplete', {
-        p1Main: p1Board,
-        p2Main: p2Board,
-        ...(gameMode === 'ffa3' ? { p3Main: p3Board } : {}),
-        p1Reserve: p1ReserveBoard,
-        p2Reserve: p2ReserveBoard,
-        ...(gameMode === 'ffa3' ? { p3Reserve: p3ReserveBoard } : {}),
-        priorityPlayer
-      });
+      socket.emit('movementComplete', {});
     }
-  }, [gameState?.movementPhase, movement?.movementPhase, phase, socket, p1Board, p2Board, p3Board, p1ReserveBoard, p2ReserveBoard, p3ReserveBoard, priorityPlayer, gameMode]);
+  }, [gameState?.movementPhase, movement?.movementPhase, phase, socket]);
 
   // Fallback: if we receive a full gameState update with roundComplete,
   // ensure movement starts even if animation events were missed.
@@ -2373,37 +2437,6 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
     setPhase('running');
     addLog && addLog('Starting round...');
     if (socket) {
-      const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const waitForSync = new Promise((resolve) => {
-        const timeout = setTimeout(() => {
-          socket.off('syncBattleAck', onAck);
-          resolve(false);
-        }, 1500);
-
-        const onAck = (payload) => {
-          if (!payload || payload.requestId !== requestId) return;
-          clearTimeout(timeout);
-          socket.off('syncBattleAck', onAck);
-          resolve(true);
-        };
-
-        socket.on('syncBattleAck', onAck);
-      });
-
-      socket.emit('makeMove', {
-        type: 'syncBattleState',
-        p1Main: p1Board,
-        p2Main: p2Board,
-        ...(gameMode === 'ffa3' ? { p3Main: p3Board } : {}),
-        p1Reserve: p1ReserveBoard,
-        p2Reserve: p2ReserveBoard,
-        ...(gameMode === 'ffa3' ? { p3Reserve: p3ReserveBoard } : {}),
-        priorityPlayer,
-        phase: 'battle',
-        requestId
-      });
-
-      await waitForSync;
       socket.emit('makeMove', { type: 'startRound', priorityPlayer, speedMultiplier: normalizedBattleSpeed });
     }
   }, [
@@ -2569,6 +2602,7 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
     
     
     // Wait a bit then make a move using AI
+    let cancelled = false;
     const timer = setTimeout(async () => {
       // Double-check we're still on P2's turn and same index
       const currentMovement = movementRef.current;
@@ -2586,7 +2620,24 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
       
       
       // Pass p1 boards for Easy AI and above to evaluate positioning
-      const decision = await ai.makeMovementDecision(p2Board, p2ReserveBoard, currentMovement, p1Board, p1ReserveBoard);
+      let decision;
+      try {
+        decision = await ai.makeMovementDecision(p2Board, p2ReserveBoard, currentMovement, p1Board, p1ReserveBoard, {
+          priorityPlayer,
+          roundNumber: Number(gameState?.roundNumber ?? gameState?.round ?? 0) + 1,
+          lastCastActionBySide: gameState?.lastCastActionBySide || null,
+          gameMode,
+          lockedHeroIds: isTower13OpeningMovementLock ? [...lockedOpeningHeroIds] : [],
+        });
+      } catch (error) {
+        if (aiDifficulty !== 'medium' && aiDifficulty !== 'medium2') throw error;
+        console.error('[AI] Movement decision failed; using EasyAI+ instead', error);
+        addLog && addLog('[AI] Movement simulation failed; using EasyAI+ instead.');
+        decision = await getAI('easy-plus').makeMovementDecision(p2Board, p2ReserveBoard, currentMovement, p1Board, p1ReserveBoard);
+      }
+      if (cancelled || movementRef.current?.movementPhase?.index !== phaseIndex) {
+        return;
+      }
       const isNoopDecision = !!(decision?.sourceId && decision?.destinationId && decision.sourceId === decision.destinationId);
       console.log('[AI] makeMovementDecision result', {
         decision,
@@ -2718,13 +2769,14 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
     }, delay);
 
     return () => {
+      cancelled = true;
       clearTimeout(timer);
       // Only clear the ref if we're cleaning up for this specific move
       if (aiMoveInProgressRef.current === moveKey) {
         aiMoveInProgressRef.current = null;
       }
     };
-  }, [aiDifficulty, phase, movement?.movementPhase?.index, movement?.movementPhase?.sequence, p2Board, p2ReserveBoard, p1Board, p1ReserveBoard, visibilityRevision]);
+  }, [aiDifficulty, phase, movement?.movementPhase?.index, movement?.movementPhase?.sequence, p2Board, p2ReserveBoard, p1Board, p1ReserveBoard, visibilityRevision, priorityPlayer, gameState?.roundNumber, gameState?.round, gameState?.lastCastActionBySide, gameMode, towerLevel]);
 
   // spell queuing removed (auto-cast handled by engine)
 
@@ -2748,6 +2800,7 @@ export default function BattlePhase({ gameState, socket, onGameEnd, onBattleVisu
 
   return (
     <div className="battle-phase">
+      <BattleDragPreview preview={movement?.dragPreview} />
       <div style={{ position: 'fixed', top: 16, right: 16, zIndex: 1200, pointerEvents: 'none' }}>
         <div style={{
           padding: '8px 12px',

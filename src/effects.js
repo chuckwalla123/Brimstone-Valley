@@ -407,13 +407,27 @@ EFFECTS.Enraged = {
   description: 'Increases Spell Power by 2 and increases incoming damage by 1 after normal calculations.'
 };
 
-// Soul Link: Blood Golem absorbs half damage from adjacent allies
 EFFECTS.SoulLink = {
   name: 'Soul Link', image: '/images/effects/Soul Link.png', kind: 'buff', duration: 'permanent',
-  description: 'After damage is calculated on an adjacent ally, split that final damage in half (round up to the Soul Link hero). Soul Link does not stack.',
-  // Special onAdjacentDamaged trigger handled in battleEngine
-  // When an adjacent ally takes damage, redirect half to this hero
-  onAdjacentDamaged: { type: 'redirectHalf' }
+  description: 'Split damage with the Blood Golem who applied this effect, rounding up to the Blood Golem, while both are alive on the same board. Soul Link does not stack.'
+};
+
+EFFECTS.Disease = {
+  name: 'Disease', image: '/images/effects/Disease.png', kind: 'buff', duration: 'permanent',
+  trigger: 'onRoundStart', useEffectOwnerAsCaster: true, nearestAcrossEnemyBoards: 2,
+  spellSpec: {
+    animateAsCast: true,
+    spellId: 'diseaseAttack',
+    targets: [{ type: 'nearest', side: 'enemy', max: 2 }],
+    formula: { type: 'damage', value: 1 },
+    animationMs: 500
+  },
+  description: 'At the beginning of each round, deals 1 damage to the two nearest enemies.'
+};
+
+EFFECTS.Cannibalize = {
+  name: 'Cannibalize', kind: 'passive', duration: 'permanent',
+  description: 'At the beginning of each round, remove all corpses from the boards and heal 1 for each corpse removed.'
 };
 
 // Shackle: prevents the affected hero from being moved or swapped during the movement phase

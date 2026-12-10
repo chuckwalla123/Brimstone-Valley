@@ -301,10 +301,10 @@ export const HEROES = [
     energy: 0,
     spells: {
       front: { id: 'subjugation', cost: 3, casts: 2 },
-      middle: { id: 'benevolence', cost: 3, casts: 3 },
+      middle: { id: 'battleOrders', cost: 6, casts: 2 },
       back: { id: 'superiority', cost: 4, casts: 3 },
     },
-    description: 'King: Subjugation [3] applies a targeting override; Benevolence [3] grants +1 casts to the target’s row; Superiority [4] hits lowest Armor for 3 (or 6 if target has more Health).'
+    description: 'King: Subjugation [3] applies a targeting override; Battle Orders [6] grants other allies 1 Energy; Superiority [4] hits lowest Armor for 3 (or 6 if target has more Health).'
   },
 
   // New hero: Queen (from provided card)
@@ -404,7 +404,7 @@ export const HEROES = [
     energy: 0,
     spells: {
       front: { id: 'copyCat', cost: 3, casts: 3 },
-      middle: { id: 'slash', cost: 2, casts: 3 },
+      middle: { id: 'rngSlash', cost: 2, casts: 3 },
       back: { id: 'oops', cost: 4, casts: 2 },
     },
     description: 'Jester: copies the last enemy spell (front), slashes (middle) and has a chaotic "OOPS!!" back-row effect.'
@@ -960,6 +960,21 @@ export const HEROES = [
     },
   },
   {
+    id: 'gryphonID',
+    name: 'Gryphon',
+    image: '/images/heroes/Gryphon.png',
+    health: 17,
+    armor: 0,
+    speed: 4,
+    energy: 0,
+    monster: true,
+    spells: {
+      front: { id: 'talonSwipe', cost: 3, casts: 4 },
+      middle: { id: 'flyingSlam', cost: 5, casts: 3 },
+      back: { id: 'deathFromAbove', cost: 7, casts: 2 },
+    },
+  },
+  {
     id: 'dragonID',
     name: 'Dragon',
     image: '/images/heroes/Dragon.jpg',
@@ -986,6 +1001,8 @@ export const HEROES = [
     speed: 1,
     energy: 0,
     monster: true,
+    draftable: false,
+    adventureDraftable: true,
     passives: [EFFECTS.DragonScales],
     spells: {
       front: { id: 'gale', cost: 2, casts: 3 },
@@ -1058,6 +1075,23 @@ export const HEROES = [
       middle: { id: 'wolfClaw', cost: 2, casts: 5 },
       back: { id: 'rejuvenate', cost: 2, casts: 3 },
     },
+  },
+  {
+    id: 'zombieID',
+    name: 'Zombie',
+    image: '/images/heroes/Zombie.png',
+    health: 18,
+    armor: 0,
+    speed: 2,
+    energy: 0,
+    monster: true,
+    passives: [EFFECTS.Cannibalize],
+    spells: {
+      front: { id: 'clobber', cost: 2, casts: 4 },
+      middle: { id: 'eatBrains', cost: 4, casts: 2 },
+      back: { id: 'disease', cost: 2, casts: 2 },
+    },
+    description: 'Zombie: Cannibalize removes corpses at the beginning of each round and heals 1 per corpse.',
   },
   {
     id: 'bloodGolemID',
@@ -1350,11 +1384,11 @@ export const HEROES = [
     speed: 2,
     energy: 0,
     spells: {
-      front: { id: 'landMine', cost: 2, casts: 5 },
+      front: { id: 'hammer', cost: 2, casts: 5 },
       middle: { id: 'buildTurret', cost: 2, casts: 2 },
       back: { id: 'fieldUpgrade', cost: 2, casts: 2 },
     },
-    description: 'Tinkerer: Land Mine [2] places a mine on the first empty tile in the mirrored enemy column; enemy movement onto that mine triggers an explosion for 7 Attack Power. Build Turret [2] heals self for 1 and applies Turret, which hits highest Health enemy for 5 at round start. Field Upgrade [2] targets the ally with the highest Speed and least effects and makes their spells ignore Armor.'
+    description: 'Tinkerer: Hammer [2] targets the enemy with the highest Energy, dealing 5 Attack Power. Build Turret [2] heals self for 1 and applies Turret, which hits highest Health enemy for 5 at round start. Field Upgrade [2] targets the ally with the highest Speed and least effects and makes their spells ignore Armor.'
   },
   {
     id: 'trollID',

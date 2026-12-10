@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import BattlePhase from './BattlePhase';
 import getAssetPath from './utils/assetPath';
+import DraftSpellPreview from './DraftSpellPreview.jsx';
 
 const CHESS_TIME_MS = 4 * 60 * 1000;
 const LEAGUE_MAIN_SLOT_COUNT = 9;
@@ -41,6 +42,8 @@ export default function League4Mode({ gameState, socket, localSide, matchPlayers
   const [draftReserveIds, setDraftReserveIds] = useState(Array(LEAGUE_RESERVE_SLOT_COUNT).fill(null));
   const [selectedDraftHeroId, setSelectedDraftHeroId] = useState(null);
   const [selectedDraftBoardSlot, setSelectedDraftBoardSlot] = useState(null);
+  const [draggedDraftHeroId, setDraggedDraftHeroId] = useState(null);
+  const [draftSpellPreview, setDraftSpellPreview] = useState(null);
 
   const league = gameState?.league4 || null;
   const myPlayerKey = useMemo(() => toPlayerKey(localSide), [localSide]);
@@ -729,6 +732,15 @@ export default function League4Mode({ gameState, socket, localSide, matchPlayers
 
       {decision.type === 'draft' && (
         <div style={{ background: 'rgba(0,0,0,0.35)', borderRadius: 8, padding: 10 }}>
+          <DraftSpellPreview
+            preview={draftSpellPreview}
+            boards={{
+              p1Board: draftMainIds.map(id => ({
+                hero: id && id !== draftSpellPreview?.hero?.id ? draftHeroById.get(id) : null
+              }))
+            }}
+            enemiesKnown={false}
+          />
           <div style={{ fontWeight: 700, marginBottom: 8 }}>Build Your Team (Pick 7 of 12)</div>
           <div style={{ fontSize: 13, opacity: 0.85, marginBottom: 8 }}>
             Choose 5 heroes for the 3x3 main board and 2 for reserve. Click or drag heroes onto slots.
@@ -743,6 +755,7 @@ export default function League4Mode({ gameState, socket, localSide, matchPlayers
                 return (
                   <div
                     key={`draft-main-${slotIndex}`}
+                    data-draft-preview-token={`p1:${slotIndex}`}
                     className={`db-tile ${hero ? 'db-tile-occupied' : 'db-tile-empty'} ${canDrop ? 'db-tile-can-drop' : ''} ${selected ? 'db-tile-highlight-over' : ''}`}
                     onClick={() => {
                       if (selectedDraftHeroId) {
@@ -764,9 +777,25 @@ export default function League4Mode({ gameState, socket, localSide, matchPlayers
                         setSelectedDraftBoardSlot(clicked);
                       }
                     }}
-                    onDragOver={(e) => { e.preventDefault(); }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (mySubmission || !draggedDraftHeroId) return;
+                      const draggingHero = draftHeroById.get(draggedDraftHeroId);
+                      const full = draftMainIds.filter(Boolean).length >= 5;
+                      if (!draggingHero || (full && !heroId && !draftMainIds.includes(draggedDraftHeroId))) return;
+                      setDraftSpellPreview(current => current?.index === slotIndex && current.hero.id === draggingHero.id
+                        ? current : { hero: draggingHero, side: 'p1', index: slotIndex });
+                    }}
+                    onDragLeave={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) {
+                        setDraftSpellPreview(current => current?.index === slotIndex ? null : current);
+                      }
+                    }}
                     onDrop={(e) => {
                       e.preventDefault();
+                      setDraftSpellPreview(null);
+                      setDraggedDraftHeroId(null);
                       if (mySubmission) return;
                       const heroIdFromDrag = e.dataTransfer.getData('text/plain');
                       if (heroIdFromDrag) assignDraftHeroToSlot(heroIdFromDrag, 'main', slotIndex);
@@ -848,7 +877,12 @@ export default function League4Mode({ gameState, socket, localSide, matchPlayers
                   draggable={!mySubmission}
                   onDragStart={(e) => {
                     setSelectedDraftHeroId(hero.id);
+                    setDraggedDraftHeroId(hero.id);
                     e.dataTransfer.setData('text/plain', hero.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedDraftHeroId(null);
+                    setDraftSpellPreview(null);
                   }}
                   onClick={() => {
                     if (mySubmission) return;

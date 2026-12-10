@@ -32,12 +32,12 @@
  * ================================================================
  */
 
-import { resolveTargets, indexToRow, indexToColumn, columnIndicesForBoard } from './targeting.js';
+import { resolveTargets, indexToRow, indexToColumn, indexToDistancePoint, columnIndicesForBoard } from './targeting.js';
 import { buildPayloadFromSpec, applyEffectsToTile, capHealingEffectDuration, HEALING_DURATION_CAP_ROUNDS } from './spell.js';
 import { getSpellById, SPELLS } from './spells.js';
 import { EFFECTS } from './effects.js';
 import { HEROES } from './heroes.js';
-import { incEnergy, findTileInBoards, recomputeModifiers, applyPayloadToTarget, ensureHeroInstanceId } from '../shared/gameLogic.js';
+import { incEnergy, findTileInBoards, recomputeModifiers, applyPayloadToTarget, ensureHeroInstanceId, splitSoulLinkDamage, applyVoidShieldReduction } from '../shared/gameLogic.js';
 
 // Configurable default reaction animation delay (ms) used when showing reaction pulses
 // Increased to 1000ms so reaction procs (e.g., Prayer, Bleed reactions)
@@ -271,61 +271,6 @@ function clampEnergy(tile) {
   tile.currentEnergy = Math.max(0, Number(tile.currentEnergy || 0));
 }
 
-function getVoidShieldValue(tile) {
-  if (!tile) return 0;
-  const fromTower = Math.max(0, Number((tile.hero && tile.hero._towerVoidShield) || 0));
-  const fromEffects = Array.isArray(tile.effects)
-    ? tile.effects.filter(e => e && e.name === 'Void Shield').length
-    : 0;
-  return Math.max(0, fromTower + fromEffects);
-}
-
-function getIncomingPostCalculationDamageBonus(tile) {
-  if (!tile) return 0;
-  const effects = Array.isArray(tile.effects) ? tile.effects : [];
-  const passives = Array.isArray(tile._passives)
-    ? tile._passives
-    : (tile.hero && Array.isArray(tile.hero.passives) ? tile.hero.passives : []);
-  const all = [...effects, ...passives];
-  let bonus = 0;
-  all.forEach(effect => {
-    if (!effect) return;
-    const effectBonus = Number(
-      effect.increaseIncomingDamageAfterCalculation
-      ?? effect.incomingDamageFlatAfterCalculation
-      ?? 0
-    );
-    if (effectBonus > 0) bonus += effectBonus;
-  });
-  return Math.max(0, bonus);
-}
-
-function getIncomingDamageMultiplier(tile) {
-  if (!tile) return 1;
-  const multiplier = Number((tile.hero && tile.hero._towerIncomingDamageMultiplier) || 1);
-  if (!Number.isFinite(multiplier) || multiplier <= 0) return 1;
-  return Math.max(0, multiplier);
-}
-
-function applyVoidShieldReduction(tile, damage, options = {}) {
-  const raw = Math.max(0, Number(damage || 0));
-  const skipVoidShield = !!options.skipVoidShield;
-  const skipIncomingBonus = !!options.skipIncomingBonus;
-  const multiplier = getIncomingDamageMultiplier(tile);
-  const scaled = raw > 0 ? Math.max(0, Math.round(raw * multiplier)) : raw;
-  const vs = skipVoidShield ? 0 : getVoidShieldValue(tile);
-  const reduced = (vs > 0 && scaled > 0) ? Math.max(0, scaled - vs) : scaled;
-  const incomingBonus = (raw > 0 && !skipIncomingBonus) ? getIncomingPostCalculationDamageBonus(tile) : 0;
-  const amplified = Math.max(0, reduced + incomingBonus);
-  return {
-    damage: amplified,
-    reducedBy: Math.max(0, raw - reduced),
-    percentReducedBy: Math.max(0, raw - scaled),
-    voidShieldReducedBy: Math.max(0, scaled - reduced),
-    increasedBy: Math.max(0, amplified - reduced)
-  };
-}
-
 function getPeriodicPulseBonus(tile) {
   const effect = arguments.length > 1 ? arguments[1] : null;
   if (!tile || !tile.hero) return 0;
@@ -509,7 +454,7 @@ function getCastOrder(casts = [], p1Board = [], p2Board = [], p3Board = [], prio
   return { ordered, priorityPlayer };
 }
 
-export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p1Reserve = [], p2Reserve = [], p3Reserve = [], addLog, priorityPlayer = 'player1', roundNumber = 1, lastCastActionBySide = null, gameMode = null }, { castDelayMs = 700, onStep, postEffectDelayMs = 0, reactionDelayMs = 1000, postCastDelayMs = 500, quiet = false, speedMultiplier = 1, rowBasicAttackWhenSlotEmpty = true } = {}) {
+export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p1Reserve = [], p2Reserve = [], p3Reserve = [], addLog, priorityPlayer = 'player1', roundNumber = 1, lastCastActionBySide = null, gameMode = null }, { castDelayMs = 700, onStep, onCast, onEffectRemoval, postEffectDelayMs = 0, reactionDelayMs = 1000, postCastDelayMs = 500, quiet = false, speedMultiplier = 1, rowBasicAttackWhenSlotEmpty = true, skipAnimationDelays = false, stopAfterRoundStart = false } = {}) {
   const normalizedSpeedMultiplier = Math.max(1, Number(speedMultiplier || 1));
   const scaleDelay = (ms) => Math.max(0, Math.floor(Number(ms || 0) / normalizedSpeedMultiplier));
   const scaledPostCastDelayMs = scaleDelay(postCastDelayMs);
@@ -520,6 +465,11 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
   const cR1 = cloneArr(p1Reserve);
   const cR2 = cloneArr(p2Reserve);
   const cR3 = cloneArr(p3Reserve);
+  const applyDirectDamage = (boardName, index, tile, damage) => {
+    const split = splitSoulLinkDamage({ boardName, index, tile }, damage, { p1Board: cP1, p2Board: cP2, p3Board: cP3 });
+    applyHealthDelta(tile, -split.damage);
+    if (split.redirect) applyHealthDelta(split.redirect.tile, -split.redirect.damage);
+  };
   const isFfa3 = gameMode === 'ffa3';
   let gameWinner = null;
   // Track last cast actions by side so Copy Cat can reference enemy casts across rounds
@@ -897,19 +847,24 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
             if (vsResult.reducedBy > 0) {
               addLog && addLog(`  > Incoming damage mitigation reduced effect damage by ${vsResult.reducedBy} on ${boardName}[${idx}]`);
             }
-            const finalPulseDamage = vsResult.damage;
+            const split = splitSoulLinkDamage({ boardName, index: idx, tile }, vsResult.damage, { p1Board: cP1, p2Board: cP2, p3Board: cP3 });
+            const finalPulseDamage = split.damage;
             addLog && addLog(`  > ${effect.name || 'Effect'} pulse will deal ${finalPulseDamage} to ${boardName}[${idx}]`);
             
             // Emit UI step BEFORE applying damage (so animation shows pre-damage state)
             try {
               if (typeof onStep === 'function') {
-                const lastAction = { type: 'effectPulse', target: { boardName, index: idx }, source: applierRef ? { boardName: applierRef.boardName, index: applierRef.index } : { boardName, index: idx }, effectName: effect.name, action: 'damage', amount: finalPulseDamage, effectIndex: ei };
+                const lastAction = { type: 'effectPulse', target: { boardName, index: idx }, source: applierRef ? { boardName: applierRef.boardName, index: applierRef.index } : { boardName, index: idx }, effectHost: { boardName, index: idx }, effectName: effect.name, action: 'damage', amount: finalPulseDamage, effectIndex: ei };
                 onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction });
               }
             } catch (e) {}
             
             // Apply damage immediately (so next pulse sees updated state)
             applyHealthDelta(tile, -finalPulseDamage);
+            if (split.redirect) {
+              applyHealthDelta(split.redirect.tile, -split.redirect.damage);
+              addLog && addLog(`  > Soul Link: ${split.redirect.boardName}[${split.redirect.index}] shares ${split.redirect.damage} damage`);
+            }
 
             // Optional: after pulse damage, spread a configured effect to adjacent heroes
             // on the same board (used by Wildfire). Order is strictly damage first, then spread.
@@ -954,7 +909,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
                 }
                 if (applierRef && applierRef.tile && !applierRef.tile._dead && healAmount > 0) {
                   if (typeof onStep === 'function') {
-                    const lastAction = { type: 'effectPulse', target: { boardName: applierRef.boardName, index: applierRef.index }, source: { boardName, index: idx }, effectName: effect.name, action: 'heal', amount: healAmount, effectIndex: ei };
+                    const lastAction = { type: 'effectPulse', target: { boardName: applierRef.boardName, index: applierRef.index }, source: { boardName, index: idx }, effectHost: { boardName, index: idx }, effectName: effect.name, action: 'heal', amount: healAmount, effectIndex: ei };
                     onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction });
                   }
                   applyHealthDelta(applierRef.tile, healAmount);
@@ -974,7 +929,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
                     onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: { type: 'energyIncrement', target: { boardName, index: idx }, amount: 1, effectName: 'Frenzy' } });
                   }
                   // Wait for the emote animation to display
-                  await new Promise(res => setTimeout(res, scaleDelay(800)));
+                  if (!skipAnimationDelays) await new Promise(res => setTimeout(res, scaleDelay(800)));
                   tile.currentEnergy = (typeof tile.currentEnergy === 'number' ? tile.currentEnergy : (tile.hero && tile.hero.energy) || 0) + 1;
                   clampEnergy(tile);
                   addLog && addLog(`  > ${boardName}[${idx}] gained 1 Energy from Frenzy (now ${tile.currentEnergy})`);
@@ -1025,7 +980,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
             // Emit UI step BEFORE applying heal
             try {
               if (typeof onStep === 'function') {
-                const lastAction = { type: 'effectPulse', target: { boardName, index: idx }, source: applierRef ? { boardName: applierRef.boardName, index: applierRef.index } : { boardName, index: idx }, effectName: effect.name, action: 'heal', amount: v, effectIndex: ei };
+                const lastAction = { type: 'effectPulse', target: { boardName, index: idx }, source: applierRef ? { boardName: applierRef.boardName, index: applierRef.index } : { boardName, index: idx }, effectHost: { boardName, index: idx }, effectName: effect.name, action: 'heal', amount: v, effectIndex: ei };
                 onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction });
               }
             } catch (e) {}
@@ -1147,7 +1102,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
             if (atk) {
                 const dmg = Number(rx.value || 0);
                 const vsResult = applyVoidShieldReduction(atk, dmg);
-                applyHealthDelta(atk, -vsResult.damage);
+                applyDirectDamage(rx.attackerBoard, rx.attackerIndex, atk, vsResult.damage);
                 addLog && addLog(`  > ${rx.effectName} applied ${vsResult.damage} damage to ${rx.attackerBoard}[${rx.attackerIndex}]`);
             }
           }
@@ -1165,14 +1120,15 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
     const orderedIndices = getVisualBookOrderIndices(boardArr, boardName);
     for (const idx of orderedIndices) {
       const tile = (boardArr || [])[idx];
-      if (!tile || !tile.effects) continue;
+      if (!tile || !tile.hero || tile._dead || !tile.effects) continue;
       for (let ei = 0; ei < (tile.effects || []).length; ei++) {
         const effect = (tile.effects || [])[ei];
         if (!effect) continue;
         if (effect.trigger === 'onRoundStart' && effect.spellSpec) {
           addLog && addLog(`  > Triggering onRoundStart effect ${effect.name} from ${boardName}[${idx}]`);
           const ownerRef = { boardName, index: idx, tile };
-          const applierRef = (effect && effect.appliedBy) ? effect.appliedBy : ownerRef;
+          const applierRef = effect.useEffectOwnerAsCaster ? ownerRef : ((effect && effect.appliedBy) ? effect.appliedBy : ownerRef);
+          const animationSpec = effect.name === 'Disease' ? EFFECTS.Disease.spellSpec : effect.spellSpec;
           const runtimeList = (() => {
             const boards = { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3 };
             if (!isFfa3 || !effect.spellSpec || !Array.isArray(effect.spellSpec.targets)) {
@@ -1196,6 +1152,26 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
             return out.length > 0 ? out : [buildPayloadFromSpec(effect.spellSpec, applierRef, boards, ownerRef)];
           })();
 
+          if (isFfa3 && effect.nearestAcrossEnemyBoards) {
+            const casterSide = boardName.slice(0, 2);
+            const origin = indexToDistancePoint(idx, casterSide);
+            const candidates = [];
+            runtimeList.forEach((runtime, runtimeIndex) => {
+              (runtime.targets || []).forEach((target, targetIndex) => {
+                if (!target || typeof target.index !== 'number') return;
+                const point = indexToDistancePoint(target.index, target.board);
+                candidates.push({ runtimeIndex, targetIndex, distance: Math.abs(origin.x - point.x) + Math.abs(origin.y - point.y) });
+              });
+            });
+            candidates.sort((a, b) => a.distance - b.distance || a.runtimeIndex - b.runtimeIndex || a.targetIndex - b.targetIndex);
+            const selected = new Set(candidates.slice(0, effect.nearestAcrossEnemyBoards).map(c => `${c.runtimeIndex}:${c.targetIndex}`));
+            runtimeList.forEach((runtime, runtimeIndex) => {
+              const indices = (runtime.targets || []).map((_, targetIndex) => targetIndex).filter(targetIndex => selected.has(`${runtimeIndex}:${targetIndex}`));
+              runtime.targets = indices.map(targetIndex => runtime.targets[targetIndex]);
+              if (runtime.perTargetPayloads) runtime.perTargetPayloads = indices.map(targetIndex => runtime.perTargetPayloads[targetIndex]);
+            });
+          }
+
           const pendingRoundStartChanges = [];
 
           runtimeList.forEach((runtime) => {
@@ -1205,8 +1181,8 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
             const targetTokens = Array.isArray(tdescs) ? tdescs : [tdescs];
 
             try {
-              if (effect && effect.spellSpec && effect.spellSpec.animateAsCast && typeof onStep === 'function') {
-                const castSpellId = effect.spellSpec.spellId || effect.triggerAnimationSpellId || 'basicAttack';
+              if (animationSpec && animationSpec.animateAsCast && typeof onStep === 'function') {
+                const castSpellId = animationSpec.spellId || effect.triggerAnimationSpellId || 'basicAttack';
                 const castResults = targetTokens
                   .map(tdesc => findTileInBoards(tdesc, cP1, cP2, cP3, cR1, cR2, cR3))
                   .filter(tref => !!(tref && tref.tile))
@@ -1219,7 +1195,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
                   }));
                 if (castResults.length > 0) {
                   const effectAnimationMs = Number(
-                    effect.spellSpec.animationMs
+                    animationSpec.animationMs
                     || effect.triggerAnimationMs
                     || runtime.animationMs
                     || 500
@@ -1260,6 +1236,10 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
                 : null;
 
               if (applied && applied.type === 'damage') pendingRoundStartChanges.push({ boardName: tref.boardName, index: tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0) });
+              if (applied && applied.soulLinkRedirect) {
+                const redirect = applied.soulLinkRedirect;
+                pendingRoundStartChanges.push({ boardName: redirect.boardName, index: redirect.index, deltaHealth: -redirect.damage });
+              }
               if (applied && applied.type === 'heal') pendingRoundStartChanges.push({ boardName: tref.boardName, index: tref.index, deltaHealth: Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0) });
 
               let pulseAction = null;
@@ -1275,6 +1255,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
                   type: 'effectPulse',
                   target: { boardName: tref.boardName, index: tref.index },
                   source: effectOwner,
+                  effectHost: { boardName, index: idx },
                   effectName: effect.name,
                   action: pulseAction,
                   amount: pulseAmount,
@@ -1358,7 +1339,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
           try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: castAction }); } catch (e) {}
         }
 
-        if (dealt > 0) applyHealthDelta(tile, -dealt);
+        if (dealt > 0) applyDirectDamage(boardName, idx, tile, dealt);
         tile._tileState = null;
         tile._mine = null;
 
@@ -1476,7 +1457,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
           try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: pulseAction }); } catch (e) {}
         }
 
-        applyHealthDelta(tile, -finalDamage);
+        applyDirectDamage(boardName, idx, tile, finalDamage);
         addLog && addLog(`Round-start Pay The Toll dealt ${finalDamage} to ${boardName}[${idx}]`);
       });
 
@@ -1486,6 +1467,59 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
       });
     });
   };
+
+  const cannibalBoards = [
+    { boardName: 'p1Board', board: cP1, player: 'player1' },
+    { boardName: 'p2Board', board: cP2, player: 'player2' },
+    { boardName: 'p3Board', board: cP3, player: 'player3' }
+  ];
+  const priorityIndex = cannibalBoards.findIndex(entry => entry.player === priorityPlayer);
+  if (priorityIndex > 0) cannibalBoards.push(...cannibalBoards.splice(0, priorityIndex));
+  for (const { boardName, board } of cannibalBoards) {
+    for (const index of getVisualBookOrderIndices(board, boardName)) {
+      const tile = board[index];
+      if (!tile || !tile.hero || tile._dead || Number(tile.currentHealth) <= 0) continue;
+      const passives = Array.isArray(tile._passives) ? tile._passives : (tile.hero.passives || []);
+      if (!passives.some(passive => passive && passive.name === 'Cannibalize')) continue;
+      let removed = 0;
+      for (const { board: corpseBoard } of cannibalBoards) {
+        for (const corpse of corpseBoard) {
+          if (!corpse || !corpse.hero || !corpse._dead) continue;
+          corpse.hero = null;
+          corpse._dead = false;
+          corpse.effects = [];
+          corpse.currentHealth = null;
+          corpse.currentArmor = null;
+          corpse.currentSpeed = null;
+          corpse.currentEnergy = null;
+          corpse.currentSpellPower = null;
+          corpse.spellCasts = [];
+          delete corpse._passives;
+          delete corpse._castsRemaining;
+          delete corpse._startingEffectsApplied;
+          delete corpse._lastAutoCastEnergy;
+          delete corpse._freshCorpse;
+          removed++;
+        }
+      }
+      if (removed > 0) {
+        const previousHealth = Number(tile.currentHealth || 0);
+        const healAmount = Math.max(0, capHealthForTile(tile, previousHealth + removed) - previousHealth);
+        if (healAmount > 0 && typeof onStep === 'function') {
+          onStep({
+            p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3),
+            p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer,
+            lastAction: { type: 'effectPulse', target: { boardName, index }, source: { boardName, index }, effectName: 'Cannibalize', action: 'heal', amount: healAmount }
+          });
+        }
+        applyHealthDelta(tile, removed);
+        addLog && addLog(`  > Cannibalize: ${boardName}[${index}] removed ${removed} corpses and healed ${removed}`);
+        if (typeof onStep === 'function') {
+          onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: { type: 'onRoundStartTriggered', effectName: 'Cannibalize', source: { boardName, index } } });
+        }
+      }
+    }
+  }
 
   // Apply pulses and onRoundStart triggers before collecting casts
   // Only main boards process pulses and onRoundStart triggers; reserves are inert
@@ -1678,7 +1712,9 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
             try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: pulse }); } catch (e) {}
           }
         });
-        try { await new Promise(res => setTimeout(res, scaleDelay(500))); } catch (e) {}
+        if (!skipAnimationDelays) {
+          try { await new Promise(res => setTimeout(res, scaleDelay(500))); } catch (e) {}
+        }
       }
 
       pendingOnDeathApplies.forEach((ap) => {
@@ -1739,6 +1775,10 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
       try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: { type: 'deathApplied' } }); } catch (e) {}
     }
   } catch (e) {}
+
+  if (stopAfterRoundStart) {
+    return { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3, priorityPlayer, lastCastActionBySide };
+  }
 
   // PROCESS PASSIVES: Accept Contract -- if any tile gained more than 4 energy this start,
   // and an enemy tile has the Accept Contract passive effect active, apply Mark to that tile.
@@ -1828,7 +1868,7 @@ export async function executeRound({ p1Board = [], p2Board = [], p3Board = [], p
               const lastAction = { type: 'effectPulse', target: { boardName, index: idx }, effectName: 'Reap', action: 'damage', amount: finalExecuteDamage, phase: 'secondary' };
               try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction }); } catch (e) {}
             }
-            applyHealthDelta(tile, -finalExecuteDamage);
+            applyDirectDamage(boardName, idx, tile, finalExecuteDamage);
             const reason = crossedThreshold ? 'HP crossed to <= 2' : 'target already at <= 2 when Reap became active';
             addLog && addLog(`  > Reap (${contextTag}) executed ${boardName}[${idx}] for ${finalExecuteDamage} (${reason})`);
           }
@@ -2284,6 +2324,8 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
       }
     } catch (e) {}
 
+    if (typeof onCast === 'function') onCast({ boardName: src.boardName, heroId: src.tile.hero.id });
+
     // Spend energy before resolving the spell so targeting/priority checks use post-spend energy.
     try {
       if (resolvedSpellCost > 0 && src && src.tile && typeof src.tile.currentEnergy === 'number') {
@@ -2559,6 +2601,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
     } catch (e) {}
     const actionResults = [];
     const pendingCastChanges = [];
+    let onRemovedCasterHealQueued = false;
     let conditionalSecondaryQueued = false;
     let deferredConditionalSecondarySpec = null;
     let deferredConditionalSecondaryShouldQueue = false;
@@ -2588,12 +2631,15 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
     };
     const processPendingEffectRemovals = () => {
       if (!Array.isArray(pendingEffectRemovals) || pendingEffectRemovals.length === 0) return;
+      const removalEvents = [];
       pendingEffectRemovals.forEach(rem => {
         try {
           if (!rem || !rem.target || !rem.target.tile) return;
           const tile = rem.target.tile;
           let removedEffect = false;
           tile.effects = Array.isArray(tile.effects) ? tile.effects : [];
+          const beforeEffects = typeof onEffectRemoval === 'function' ? [...tile.effects] : null;
+          const targetBeforeRemoval = beforeEffects ? { ...tile, hero: tile.hero ? { ...tile.hero } : null } : null;
           if (rem.type === 'removeDebuffs') {
             const removedDebuff = tile.effects.some(e => e && e.kind === 'debuff' && !e._hidden);
             tile.effects = tile.effects.filter(e => !(e && e.kind === 'debuff' && !e._hidden));
@@ -2645,11 +2691,22 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
             }
           }
           if (removedEffect) {
+            if (beforeEffects) {
+              const remaining = [...tile.effects];
+              const removed = beforeEffects.filter(effect => {
+                const index = remaining.indexOf(effect);
+                if (index === -1) return true;
+                remaining.splice(index, 1);
+                return false;
+              });
+              removalEvents.push({ caster: src.tile, target: targetBeforeRemoval, targetBoardName: rem.target.boardName, effects: removed });
+            }
             try { recomputeModifiers(tile); } catch (e) {}
           }
         } catch (e) {}
       });
       pendingEffectRemovals.length = 0;
+      removalEvents.forEach(event => onEffectRemoval(event));
     };
     const getAfflictionToll = () => {
       try {
@@ -2983,7 +3040,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
           } else {
             applied = applyPayloadToTarget({ ...per, source: per.source || runtimePayload.source }, tref, addLog, { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3 }, onStep, false);
             try {
-              if (applied && applied.type === 'damage') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), source: (per && per.source) || (runtimePayload && runtimePayload.source), spellId: (runtimePayload && runtimePayload.spellId) || (cast && cast.payload && cast.payload.spellId) || null, phase: phaseTag, voidShieldApplied: !!(applied && applied.voidShieldApplied) });
+              if (applied && applied.type === 'damage') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), source: (per && per.source) || (runtimePayload && runtimePayload.source), spellId: (runtimePayload && runtimePayload.spellId) || (cast && cast.payload && cast.payload.spellId) || null, phase: phaseTag, soulLinkProcessed: true, voidShieldApplied: !!(applied && applied.voidShieldApplied) });
               if (applied && applied.type === 'heal') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), phase: phaseTag });
             } catch (e) {}
           }
@@ -2994,7 +3051,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
           } else {
             applied = applyPayloadToTarget({ ...per, source: per.source || runtimePayload.source }, tref, addLog, { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3 }, onStep, false);
             try {
-              if (applied && applied.type === 'damage') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), source: (per && per.source) || (runtimePayload && runtimePayload.source), spellId: (runtimePayload && runtimePayload.spellId) || (cast && cast.payload && cast.payload.spellId) || null, phase: phaseTag, voidShieldApplied: !!(applied && applied.voidShieldApplied) });
+              if (applied && applied.type === 'damage') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), source: (per && per.source) || (runtimePayload && runtimePayload.source), spellId: (runtimePayload && runtimePayload.spellId) || (cast && cast.payload && cast.payload.spellId) || null, phase: phaseTag, soulLinkProcessed: true, voidShieldApplied: !!(applied && applied.voidShieldApplied) });
               if (applied && applied.type === 'heal') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), phase: phaseTag });
             } catch (e) {}
           }
@@ -3002,13 +3059,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
             applied = applyPayloadToTarget({ ...per, source: per.source || runtimePayload.source }, tref, addLog, { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3 }, onStep, false);
             try {
               if (applied && applied.type === 'damage') {
-                pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), source: (per && per.source) || (runtimePayload && runtimePayload.source), spellId: (runtimePayload && runtimePayload.spellId) || (cast && cast.payload && cast.payload.spellId) || null, phase: phaseTag, voidShieldApplied: !!(applied && applied.voidShieldApplied) });
-                // Soul Link: if damage was redirected, queue the redirect damage
-                if (applied.soulLinkRedirect) {
-                  const redirect = applied.soulLinkRedirect;
-                  pendingCastChanges.push({ boardName: redirect.boardName, index: redirect.index, deltaHealth: -Number(redirect.damage || 0), amount: Number(redirect.damage || 0), source: 'Soul Link', phase: phaseTag });
-                  addLog && addLog(`  > Soul Link: queued ${redirect.damage} damage to ${redirect.boardName}[${redirect.index}]`);
-                }
+                pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: -Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), source: (per && per.source) || (runtimePayload && runtimePayload.source), spellId: (runtimePayload && runtimePayload.spellId) || (cast && cast.payload && cast.payload.spellId) || null, phase: phaseTag, soulLinkProcessed: true, voidShieldApplied: !!(applied && applied.voidShieldApplied) });
                 // Blood Drain: if payload requests healing caster after damage
                 if (per.post && per.post.healCasterAmount) {
                   const healAmt = Number(per.post.healCasterAmount || 0);
@@ -3052,6 +3103,10 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
               if (applied && applied.type === 'heal') pendingCastChanges.push({ boardName: tref && tref.boardName, index: tref && tref.index, deltaHealth: Number(applied.amount || 0), amount: Number(applied.amount || 0), deltaEnergy: Number(applied.deltaEnergy || 0), phase: phaseTag });
             } catch (e) {}
           }
+      }
+      if (applied && applied.soulLinkRedirect) {
+        const redirect = applied.soulLinkRedirect;
+        pendingCastChanges.push({ boardName: redirect.boardName, index: redirect.index, deltaHealth: -redirect.damage, amount: redirect.damage, source: 'Soul Link', phase: phaseTag, soulLinkProcessed: true, voidShieldApplied: true });
       }
       try {
         if (
@@ -3206,7 +3261,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
               const dmgCfg = runtimePayload.post && runtimePayload.post.damageEffectApplier ? runtimePayload.post.damageEffectApplier : null;
               if (dmgCfg && typeof dmgCfg.amount === 'number') {
                 const applierRef = resolveEffectApplier(removed);
-                if (applierRef && applierRef.tile && !applierRef.tile._dead) {
+                if (applierRef && applierRef.tile && !applierRef.tile._dead && isEnemyRef(src, applierRef)) {
                   const casterSpellPower = (src && src.tile && typeof src.tile.currentSpellPower === 'number') ? Number(src.tile.currentSpellPower) : 0;
                   const addSpellPower = dmgCfg.ignoreSpellPower ? 0 : casterSpellPower;
                   const dmg = Math.max(0, Number(dmgCfg.amount || 0) + addSpellPower);
@@ -3265,6 +3320,8 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
           const template = HEROES.find(h => h && h.id === summonId);
           if (template) {
             const summoned = JSON.parse(JSON.stringify(template));
+            const summonerId = src?.tile?.hero?._mediumAI2InstanceId || src?.tile?.hero?._mediumAI2SummonerId;
+            if (summonerId) summoned._mediumAI2SummonerId = summonerId;
             tile.hero = summoned;
             tile._dead = false;
             delete tile._freshCorpse;
@@ -3337,10 +3394,11 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
                   addLog && addLog(`  > post.removeTopEffectByName queued damage ${dmg} to ${tref.boardName}[${tref.index}]`);
                 }
               }
-              if (typeof onRemoved.healCaster === 'number') {
+              if (typeof onRemoved.healCaster === 'number' && !onRemovedCasterHealQueued) {
                 const heal = Number(onRemoved.healCaster || 0) + casterSpellPower;
                 if (heal !== 0 && src) {
                   pendingCastChanges.push({ boardName: src.boardName, index: src.index, deltaHealth: Math.abs(heal), amount: Math.abs(heal), phase: phaseTag });
+                  onRemovedCasterHealQueued = true;
                   addLog && addLog(`  > post.removeTopEffectByName queued heal ${heal} to caster ${src.boardName}[${src.index}]`);
                 }
               }
@@ -3752,7 +3810,8 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
                   const sper = (secRuntime && Array.isArray(secRuntime.perTargetPayloads) && secRuntime.perTargetPayloads[si]) ? { ...secRuntime, ...secRuntime.perTargetPayloads[si] } : secRuntime;
                   if (sper && sper.action) {
                     const applied2 = applyPayloadToTarget({ ...sper, source: sper.source || secRuntime.source }, stRef, addLog, { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3 }, onStep, false);
-                    if (applied2 && applied2.type === 'damage') pendingCastChanges.push({ boardName: stRef && stRef.boardName, index: stRef && stRef.index, deltaHealth: -Number(applied2.amount || 0), amount: Number(applied2.amount || 0), deltaEnergy: Number(applied2.deltaEnergy || 0), source: sper && sper.source || secRuntime.source, phase: 'secondary', voidShieldApplied: !!(applied2 && applied2.voidShieldApplied) });
+                    if (applied2 && applied2.type === 'damage') pendingCastChanges.push({ boardName: stRef && stRef.boardName, index: stRef && stRef.index, deltaHealth: -Number(applied2.amount || 0), amount: Number(applied2.amount || 0), deltaEnergy: Number(applied2.deltaEnergy || 0), source: sper && sper.source || secRuntime.source, phase: 'secondary', soulLinkProcessed: true, voidShieldApplied: !!(applied2 && applied2.voidShieldApplied) });
+                    if (applied2 && applied2.soulLinkRedirect) pendingCastChanges.push({ boardName: applied2.soulLinkRedirect.boardName, index: applied2.soulLinkRedirect.index, deltaHealth: -applied2.soulLinkRedirect.damage, source: 'Soul Link', phase: 'secondary', soulLinkProcessed: true, voidShieldApplied: true });
                     if (applied2 && applied2.type === 'heal') pendingCastChanges.push({ boardName: stRef && stRef.boardName, index: stRef && stRef.index, deltaHealth: Number(applied2.amount || 0), amount: Number(applied2.amount || 0), deltaEnergy: Number(applied2.deltaEnergy || 0), phase: 'secondary' });
                     actionResults.push({ target: stRef, applied: applied2, effectsApplied: [], phase: 'secondary' });
                   }
@@ -4070,7 +4129,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
             };
             onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction });
           }
-          applyHealthDelta(src.tile, -finalCasterDamage);
+          applyDirectDamage(src.boardName, src.index, src.tile, finalCasterDamage);
           addLog && addLog(`  > post.damageCaster dealt ${finalCasterDamage} damage to caster ${src.boardName}[${src.index}]`);
         }
       } catch (e) {}
@@ -5100,7 +5159,8 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
           const sper = (secRuntime && Array.isArray(secRuntime.perTargetPayloads) && secRuntime.perTargetPayloads[si]) ? { ...secRuntime, ...secRuntime.perTargetPayloads[si] } : secRuntime;
           if (sper && sper.action) {
             const applied2 = applyPayloadToTarget({ ...sper, source: sper.source || secRuntime.source }, stRef, addLog, { p1Board: cP1, p2Board: cP2, p3Board: cP3, p1Reserve: cR1, p2Reserve: cR2, p3Reserve: cR3 }, onStep, false);
-            if (applied2 && applied2.type === 'damage') pendingCastChanges.push({ boardName: stRef && stRef.boardName, index: stRef && stRef.index, deltaHealth: -Number(applied2.amount || 0), amount: Number(applied2.amount || 0), deltaEnergy: Number(applied2.deltaEnergy || 0), source: sper && sper.source || secRuntime.source, phase: 'secondary', voidShieldApplied: !!(applied2 && applied2.voidShieldApplied) });
+            if (applied2 && applied2.type === 'damage') pendingCastChanges.push({ boardName: stRef && stRef.boardName, index: stRef && stRef.index, deltaHealth: -Number(applied2.amount || 0), amount: Number(applied2.amount || 0), deltaEnergy: Number(applied2.deltaEnergy || 0), source: sper && sper.source || secRuntime.source, phase: 'secondary', soulLinkProcessed: true, voidShieldApplied: !!(applied2 && applied2.voidShieldApplied) });
+            if (applied2 && applied2.soulLinkRedirect) pendingCastChanges.push({ boardName: applied2.soulLinkRedirect.boardName, index: applied2.soulLinkRedirect.index, deltaHealth: -applied2.soulLinkRedirect.damage, source: 'Soul Link', phase: 'secondary', soulLinkProcessed: true, voidShieldApplied: true });
             if (applied2 && applied2.type === 'heal') pendingCastChanges.push({ boardName: stRef && stRef.boardName, index: stRef && stRef.index, deltaHealth: Number(applied2.amount || 0), amount: Number(applied2.amount || 0), deltaEnergy: Number(applied2.deltaEnergy || 0), phase: 'secondary' });
             actionResults.push({ target: stRef, applied: applied2, effectsApplied: [], phase: 'secondary' });
           }
@@ -5377,7 +5437,9 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
             try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: pulse }); } catch (e) {}
           }
         });
-        try { await new Promise(res => setTimeout(res, scaleDelay(500))); } catch (e) {}
+        if (!skipAnimationDelays) {
+          try { await new Promise(res => setTimeout(res, scaleDelay(500))); } catch (e) {}
+        }
       }
 
       pendingOnDeathApplies.forEach(ap => {
@@ -5449,6 +5511,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
     // build a concise lastAction payload for UI to animate (caster, spell, per-target results)
     const lastAction = {
       type: 'cast',
+      isBattleCast: true,
       caster: { boardName: src.boardName, index: src.index },
       spellId: cast.payload && cast.payload.spellId ? cast.payload.spellId : (runtimePayload && runtimePayload.spellId ? runtimePayload.spellId : null),
       results: actionResults.map(r => ({ target: r.target, applied: (r.applied && r.applied.deferred) ? null : r.applied, effectsApplied: r.effectsApplied, phase: r.phase, descriptorIndex: (typeof r.descriptorIndex === 'number') ? r.descriptorIndex : null }))
@@ -5651,6 +5714,16 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
             }
           }
         };
+        for (const ch of [...pendingCastChanges]) {
+          if (ch.soulLinkProcessed || ch._skipApply || typeof ch.deltaHealth !== 'number' || ch.deltaHealth >= 0) continue;
+          applyVoidShieldToChange(ch);
+          const target = (getBoardByName(ch.boardName) || [])[ch.index];
+          const split = splitSoulLinkDamage({ boardName: ch.boardName, index: ch.index, tile: target }, -ch.deltaHealth, { p1Board: cP1, p2Board: cP2, p3Board: cP3 });
+          if (!split.redirect) continue;
+          ch.deltaHealth = -split.damage;
+          ch.amount = split.damage;
+          pendingCastChanges.push({ boardName: split.redirect.boardName, index: split.redirect.index, deltaHealth: -split.redirect.damage, amount: split.redirect.damage, source: 'Soul Link', phase: ch.phase, soulLinkProcessed: true, voidShieldApplied: true });
+        }
         // Emit one `effectPulse` per change
         pendingCastChanges.forEach(ch => {
           try {
@@ -5827,7 +5900,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
                   const vsResult = applyVoidShieldReduction(atk, Number(rx.value || 0));
                   const pre = { type: 'effectPreCast', target: ownerTarget, effectName: rx.effectName, amount: vsResult.damage, scale: getEffectPrecastScale(vsResult.damage), reactionIndex: rxIdx, ownerBoardName: rx.ownerBoardName, ownerIndex: rx.ownerIndex, effectIndex: rx.effectIndex };
                   try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: pre }); } catch (e) {}
-                  const lastAction = { type: 'effectPulse', target: { boardName: rx.attackerBoard, index: rx.attackerIndex }, effectName: rx.effectName, action: 'damage', amount: vsResult.damage };
+                  const lastAction = { type: 'effectPulse', target: { boardName: rx.attackerBoard, index: rx.attackerIndex }, effectName: rx.effectName, action: 'damage', amount: vsResult.damage, ownerBoardName: rx.ownerBoardName, ownerIndex: rx.ownerIndex, effectIndex: rx.effectIndex };
                   try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction }); } catch (e) {}
                 }
               }
@@ -5870,7 +5943,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
             if (atk) {
               const dmg = Number(rx.value || 0);
               const vsResult = applyVoidShieldReduction(atk, dmg);
-              applyHealthDelta(atk, -vsResult.damage);
+              applyDirectDamage(rx.attackerBoard, rx.attackerIndex, atk, vsResult.damage);
               addLog && addLog(`  > ${rx.effectName} applied ${vsResult.damage} damage to ${rx.attackerBoard}[${rx.attackerIndex}]`);
               try {
                 if (vsResult.damage > 0) {
@@ -6038,7 +6111,9 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
               try { onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p3Board: cloneArr(cP3), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), p3Reserve: cloneArr(cR3), priorityPlayer, lastAction: pulse }); } catch (e) {}
             }
           });
-          try { await new Promise(res => setTimeout(res, scaleDelay(500))); } catch (e) {}
+          if (!skipAnimationDelays) {
+            try { await new Promise(res => setTimeout(res, scaleDelay(500))); } catch (e) {}
+          }
         }
 
         pendingOnDeathApplies.forEach(ap => {
@@ -6202,7 +6277,7 @@ function evaluateGameWinner(p1Board, p2Board, p3Board, priorityPlayer = null) {
     try {
       // Notify UI that engine is pausing between casts (duration in ms)
       try { if (typeof onStep === 'function') onStep({ p1Board: cloneArr(cP1), p2Board: cloneArr(cP2), p1Reserve: cloneArr(cR1), p2Reserve: cloneArr(cR2), priorityPlayer, lastAction: { type: 'postCastWait', duration: scaledPostCastDelayMs } }); } catch (e) {}
-      await new Promise(res => setTimeout(res, scaledPostCastDelayMs));
+      if (!skipAnimationDelays || scaledPostCastDelayMs > 0) await new Promise(res => setTimeout(res, scaledPostCastDelayMs));
       if (movedHeroLocationsThisCast.length > 0) {
         const getBoardByName = (boardName) => {
           if ((boardName || '').startsWith('p1')) return cP1;

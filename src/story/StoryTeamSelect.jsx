@@ -207,7 +207,7 @@ export default function StoryTeamSelect({ arc, showOverwriteWarning = false, onC
   }, [bannerHeroes, bannerPositions]);
 
   const heroOptions = useMemo(() => {
-    const pool = HEROES.filter(h => h.draftable !== false && !bannerHeroes.includes(h.id));
+    const pool = HEROES.filter(h => (h.draftable !== false || h.adventureDraftable === true) && !bannerHeroes.includes(h.id));
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, Math.min(10, shuffled.length));
   }, [arc?.id, bannerHeroes]);
