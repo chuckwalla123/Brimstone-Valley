@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { HEROES } from './src/heroes.js';
-import { deepClone } from './shared/gameLogic.js';
+import { deepClone, recomputeModifiers } from './shared/gameLogic.js';
 import { indexToRow } from './src/targeting.js';
 import {
   buildMediumDraftCandidates,
+  applyDraftPick,
   buildMediumDraftBeam,
   buildMediumDraftContinuationChoices,
   completeMediumDraft,
@@ -33,6 +34,11 @@ const hero = (id) => {
 const place = (boardTiles, index, id) => {
   boardTiles[index] = { ...boardTiles[index], hero: hero(id) };
 };
+
+const elementalistPick = applyDraftPick(emptyState(), 'player2', hero('elementalistID'), { index: 1, type: 'main' });
+assert.equal(elementalistPick.p2Main[1].hero._startingRow, 'middle');
+recomputeModifiers(elementalistPick.p2Main[1]);
+assert.equal(elementalistPick.p2Main[1].currentSpeed, 4, 'simulated draft preserves the middle-row speed bonus');
 
 const queenAttack = emptyState();
 place(queenAttack.p1Main, 1, 'queenID');

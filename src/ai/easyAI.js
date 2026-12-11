@@ -614,6 +614,10 @@ const getSpecialFormulaValue = (formula, casterTile, targetRef, resolvedTargetCo
   if (formula.addTargetArmor) value += targetArmor;
   if (formula.addTargetSpeed) value += targetSpeed;
   if (formula.addTargetMissingHealth) value += targetMissingHealth;
+  if (formula.addTargetAugmentCount) {
+    const augments = targetHero?._towerAugments ?? targetHero?.augments;
+    value += (Array.isArray(augments) ? augments.length : 0) * Number(formula.addTargetAugmentMultiplier ?? 1);
+  }
   if (formula.addResolvedTargetCountMultiplier) {
     value += resolvedTargetCount * Number(formula.addResolvedTargetCountMultiplier);
   }
@@ -689,17 +693,27 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
   let totalImpact = 0;
   let conditionalSecondaryTriggered = false;
   let reviveEvaluated = false;
+  let secondarySelfHealed = false;
+  let casterHealingCredited = 0;
   const damageByTarget = new Map();
+  const creditCasterHealing = (amount) => {
+    const missing = Math.max(0, Number(hero.health || 0) - getRuntimeHealth(casterTile) - casterHealingCredited);
+    const effective = Math.min(Math.max(0, amount), missing);
+    casterHealingCredited += effective;
+    return effective;
+  };
+  const hasAllyTarget = targetGroups.some(group => group.some(token => token.board === boardSide));
 
   targetGroups.forEach((group, descriptorIndex) => {
     const extra = spec.perTargetExtras?.[descriptorIndex] || {};
+    const targetPost = extra.post || post;
     group.forEach((token) => {
       const targetRef = getTargetReference(boards, token);
       if (!targetRef) return;
       const targetEffects = getTileEffects(targetRef.tile);
       const targetHasDebuff = targetEffects.some(effect => effect?.kind === 'debuff');
-      const requiredEffect = post.onlyApplyToWithEffect;
-      const isEligible = (!post.onlyApplyIfHasDebuff || targetHasDebuff)
+      const requiredEffect = targetPost.onlyApplyToWithEffect;
+      const isEligible = (!targetPost.onlyApplyIfHasDebuff || targetHasDebuff)
         && (!requiredEffect || targetEffects.some(effect => effect?.name === requiredEffect));
       const isCorpse = !!targetRef.tile._dead || getRuntimeHealth(targetRef.tile) <= 0;
 
@@ -719,7 +733,15 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
       }
       if (!useAdvancedSpellEvaluation && post.removeCorpse && !isCorpse) return;
       const action = extra.action === undefined ? 'formula' : extra.action;
-      if (action === 'damage' || (action === 'formula' && isEligible && formula.type !== 'heal' && formula.type !== 'healPower')) {
+      const secondaryHeal = post.secondaryHeal;
+      const isSecondaryHeal = action === 'formula' && targetRef.board === boardSide && secondaryHeal;
+      if (isSecondaryHeal && isEligible) {
+        const healing = Number(secondaryHeal.amount || 0) + (secondaryHeal.ignoreSpellPower ? 0 : casterSpellPower);
+        const effective = targetRef.index === tileIndex
+          ? creditCasterHealing(healing)
+          : Math.min(healing, countMissingHealth(targetRef.tile));
+        totalImpact += effective;
+      } else if (action === 'damage' || (action === 'formula' && isEligible && formula.type !== 'heal' && formula.type !== 'healPower' && !isSecondaryHeal)) {
         let damage = action === 'damage'
           ? Number(extra.value || 0)
           : getSpecialFormulaValue(formula, casterTile, targetRef, resolvedTargetCount, casterSpellPower, runtimeCasterHero);
@@ -727,12 +749,9 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
           ? getConditionalDamageBranch(post, casterTile, targetRef)
           : null;
         if (conditionalBranch) {
-          damage = Number(conditionalBranch.attackPower ?? conditionalBranch.damage ?? damage);
+          damage = Number(conditionalBranch.attackPower ?? conditionalBranch.damage ?? damage) + casterSpellPower;
           if (conditionalBranch.healCaster) {
-            totalImpact += Math.min(
-              Number(conditionalBranch.healCaster),
-              Math.max(0, Number(hero.health || 0) - getRuntimeHealth(casterTile)),
-            );
+            totalImpact += creditCasterHealing(Number(conditionalBranch.healCaster) + casterSpellPower);
           }
         }
         if (formula.addTargetEffectNameCount) {
@@ -752,6 +771,14 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
         totalImpact += damagesOwnSide
           ? -Math.min(effectiveDamage, Math.max(0, getRuntimeHealth(targetRef.tile)))
           : effectiveDamage;
+        if (useAdvancedSpellEvaluation && !damagesOwnSide && targetPost.healCasterEqualToDamage) {
+          totalImpact += creditCasterHealing(Math.min(effectiveDamage, getRuntimeHealth(targetRef.tile)));
+        }
+        if (!damagesOwnSide && secondaryHeal?.target === 'self'
+          && !hasAllyTarget && !secondarySelfHealed) {
+          totalImpact += creditCasterHealing(Number(secondaryHeal.amount || 0) + (secondaryHeal.ignoreSpellPower ? 0 : casterSpellPower));
+          secondarySelfHealed = true;
+        }
         if (useAdvancedSpellEvaluation && post.conditionalSecondaryOnWouldKill) {
           const targetKey = `${targetRef.board}:${targetRef.index}`;
           const cumulativeDamage = (damageByTarget.get(targetKey) || 0) + effectiveDamage;
@@ -765,7 +792,13 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
         totalImpact += Math.min(healing, Math.max(0, Number(targetRef.hero.health ?? 0) - getRuntimeHealth(targetRef.tile)));
       }
 
-      const effects = [...(spec.effects || []), ...(extra.effects || [])];
+      let effects = [...(spec.effects || []), ...(extra.effects || [])];
+      const armorEffect = targetPost.applyEffectIfTargetArmorAtLeast || post.applyEffectIfTargetArmorAtLeast;
+      if (armorEffect) {
+        const armor = Number(targetRef.tile.currentArmor ?? targetRef.hero.currentArmor ?? targetRef.hero.armor ?? 0);
+        effects = armor >= Number(armorEffect.minArmor ?? armorEffect.amount ?? 0)
+          ? (armorEffect.effects || effects) : [];
+      }
       if (isEligible) {
         totalImpact += effects.reduce(
           (sum, effect) => sum + (useAdvancedSpellEvaluation
@@ -774,13 +807,27 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
           0,
         );
       }
-      if (post.removeTopDebuff && targetHasDebuff) {
+      if (useAdvancedSpellEvaluation && targetRef.board !== boardSide && spec.targets?.[descriptorIndex]?.type !== 'lastResolvedTarget' && !post.bypassTriggers) {
+        const augmentedEffects = hero._towerDebuffAugments?.[slotKey] || [];
+        totalImpact += augmentedEffects.reduce(
+          (sum, effect) => sum + getAdvancedAppliedEffectScore(effect, targetRef, boards, evaluationOptions),
+          0,
+        );
+      }
+      if (useAdvancedSpellEvaluation && isEligible) {
+        const chanceEffects = targetPost.applyEffectWithChance || post.applyEffectWithChance;
+        for (const chanceEffect of (Array.isArray(chanceEffects) ? chanceEffects : chanceEffects ? [chanceEffects] : [])) {
+          const chance = Math.max(0, Math.min(1, Number(chanceEffect.chance ?? chanceEffect.probability ?? 0)));
+          totalImpact += chance * getAdvancedAppliedEffectScore(chanceEffect.effect, targetRef, boards, evaluationOptions);
+        }
+      }
+      if ((targetPost.removeTopDebuff || post.removeTopDebuff) && targetHasDebuff) {
         const removed = targetEffects.find(effect => effect?.kind === 'debuff');
         totalImpact += useAdvancedSpellEvaluation
           ? getRemovedEffectValue(removed, targetRef, boards, evaluationOptions)
           : getEffectScore(removed);
       }
-      if (post.removeTopPositiveEffect || post.stealTopPositiveEffectToCaster) {
+      if (targetPost.removeTopPositiveEffect || post.removeTopPositiveEffect || targetPost.stealTopPositiveEffectToCaster || post.stealTopPositiveEffectToCaster) {
         const removed = targetEffects.find(effect => effect?.kind === 'buff');
         const removedValue = useAdvancedSpellEvaluation
           ? getRemovedEffectValue(removed, targetRef, boards, evaluationOptions)
@@ -822,11 +869,18 @@ function estimateSpellValue(spell, tileIndex, isP2, enemyBoard = [], enemyReserv
       if (post.healCasterIfRemoved && isCorpse) {
         totalImpact += Math.min(Number(post.healCasterIfRemoved), Math.max(0, Number(hero.health || 0) - getRuntimeHealth(casterTile)));
       }
-      if (post.secondaryHeal?.amount) totalImpact += Number(post.secondaryHeal.amount);
-      if (post.deltaEnergy) totalImpact += Math.abs(getDeltaEnergyAmount(post.deltaEnergy));
+      if (targetPost.deltaEnergy) totalImpact += Math.abs(getDeltaEnergyAmount(targetPost.deltaEnergy));
       if (useAdvancedSpellEvaluation) totalImpact += estimatePositionalPostValue(post, targetRef);
     });
   });
+
+  if (useAdvancedSpellEvaluation && post.applyEffectToSelf?.effects) {
+    const selfRef = { hero, tile: casterTile, index: tileIndex, board: boardSide };
+    totalImpact += post.applyEffectToSelf.effects.reduce(
+      (sum, effect) => sum + getAdvancedAppliedEffectScore(effect, selfRef, boards, evaluationOptions),
+      0,
+    );
+  }
 
   if (useAdvancedSpellEvaluation && conditionalSecondaryTriggered && post.conditionalSecondaryOnWouldKill?.secondarySpec) {
     totalImpact += estimateSpellValue(
@@ -1703,8 +1757,14 @@ function calculateTileValue(hero, tileIndex, isP2, enemyBoard = [], enemyReserve
       : null;
     if (cost > 0 && castsRemaining != null) {
       let castsThisTurn = Number(castsRemaining);
-      if (currentEnergy != null && currentEnergy >= cost) {
-        castsThisTurn = Math.min(castsThisTurn, Math.floor(currentEnergy / cost));
+      // Bosses can save for expensive, limited spells; keep classic hero movement unchanged.
+      if (currentEnergy != null && (currentEnergy >= cost || hero.isBoss)) {
+        if (currentEnergy < cost) {
+          const wait = speed > 0 ? Math.ceil((cost - currentEnergy) / speed) : Infinity;
+          castsThisTurn = Number.isFinite(wait) ? Math.min(castsThisTurn, speed / cost) / (wait + 1) : 0;
+        } else {
+          castsThisTurn = Math.min(castsThisTurn, Math.floor(currentEnergy / cost));
+        }
       }
       perTurnImpact = spellImpact * Math.min((speed / cost), castsThisTurn);
     }

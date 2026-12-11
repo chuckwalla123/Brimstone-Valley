@@ -243,6 +243,17 @@ export const BOSS_SPELLS = {
     }
   },
 
+  level5ExploitWeakness: {
+    ...SPELLS.priorityTarget,
+    id: 'level5ExploitWeakness',
+    name: 'Exploit Weakness',
+    description: 'Targets the enemy with the most positive effects, dealing 8 Attack Power plus 3 per positive effect.',
+    spec: {
+      ...SPELLS.priorityTarget.spec,
+      formula: { type: 'attackPower', value: 8, addTargetEffectsMultiplier: 3 }
+    }
+  },
+
   // Level 10 Lightning Boss
   level10LightningBolt: {
     ...SPELLS.lightningBolt,
@@ -718,7 +729,7 @@ export const BOSSES = {
       },
       spells: {
         front: { id: 'level5PoisonDagger', cost: 2, casts: 5 },
-        middle: { id: 'assassinate', cost: 4, casts: 3 },
+        middle: { id: 'level5ExploitWeakness', cost: 4, casts: 3 },
         back: { id: 'priorityTarget', cost: 3, casts: 2 }
       },
       passives: [],
@@ -839,9 +850,9 @@ export const BOSSES = {
         spellPower: 3
       },
       spells: {
-        front: { id: 'viciousBite', cost: 2, casts: 5 },
-        middle: { id: 'poisonBreath', cost: 2, casts: 4 },
-        back: { id: 'gale', cost: 3, casts: 3 }
+        front: { id: 'viciousBite', cost: 2, casts: 6 },
+        middle: { id: 'poisonBreath', cost: 2, casts: 2 },
+        back: { id: 'gale', cost: 3, casts: 2 }
       },
       passives: [EFFECTS.Poison],
       augments: ['keenStrikeII', 'poisonSpellsAll', 'randomAugment', 'randomAugment', 'randomAugment']

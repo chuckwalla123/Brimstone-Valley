@@ -6,6 +6,7 @@
     "test": "node ./scripts/smoke-test.mjs",
     "simulate:easyai": "node ./scripts/easyai-selfplay-stats.mjs",
     "simulate:easyai:random": "node ./scripts/easyai-random-teams-stats.mjs",
+    "simulate:tower-bosses": "node ./scripts/simulate-tower-bosses.mjs",
     "simulate:medium-vs-easyplus": "node ./scripts/simulate-medium-vs-easyplus.mjs",
     "simulate:medium-vs-medium2": "node ./scripts/simulate-medium-vs-easyplus.mjs --opponent medium2 --games 50 --out medium-vs-medium2-results.json",
     "generate:medium2-match-training": "node ./scripts/simulate-medium-vs-easyplus.mjs --opponent medium2 --games 50 --seed 20261208 --out medium2-match-training.json",

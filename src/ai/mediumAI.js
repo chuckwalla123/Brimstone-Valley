@@ -321,7 +321,7 @@ export const applyDraftPick = (state, player, hero, slot) => {
     index: slot.index,
   });
   if (tile.hero.fixedPositional) {
-    tile.hero._startingRow = slot.type === 'reserve' ? 'reserve' : indexToRow(slot.index, side);
+    tile.hero._startingRow = slot.type === 'reserve' ? 'reserve' : ['front', 'middle', 'back'][indexToRow(slot.index, side)];
   }
   sourceBoard[slot.index] = tile;
 

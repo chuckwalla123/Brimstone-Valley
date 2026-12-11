@@ -134,7 +134,7 @@ const buildHeroProfile = (hero, rowKey = 'all') => {
     ? []
     : Object.entries(hero?.spells || {}).filter(([position]) => rowKey === 'all' || position === rowKey);
 
-  spellEntries.forEach(([, spellData]) => {
+  spellEntries.forEach(([position, spellData]) => {
     const spellId = spellData?.spell || spellData?.id;
     const spell = spellId ? getSpellById(spellId) : null;
     const spec = spell?.spec;
@@ -145,6 +145,13 @@ const buildHeroProfile = (hero, rowKey = 'all') => {
     const post = spec.post || {};
     const effects = spec.effects || [];
     const targetCoverage = getTargetCoverage(targets);
+
+    (hero?._towerDebuffAugments?.[position] || []).forEach((effectName) => {
+      const effect = getEffectByName(effectName);
+      if (!effect?.name) return;
+      profile.producerTags.add(effect.name);
+      if (effect.kind === 'debuff') profile.producerTags.add('enemy-debuff');
+    });
 
     if (post.removeTopDebuff || post.removeDebuffs || post.healIfRemoved) {
       profile.cleanseCoverage += post.removeDebuffs ? Math.max(1.5, targetCoverage) : Math.max(1, targetCoverage);
@@ -202,7 +209,12 @@ const buildHeroProfile = (hero, rowKey = 'all') => {
 const profileCache = new Map();
 
 const getHeroProfile = (hero, rowKey = 'all') => {
-  const cacheKey = `${hero?.id || hero?.name || 'unknown'}::${rowKey}`;
+  const cacheKey = JSON.stringify([
+    hero?.id || hero?.name || 'unknown',
+    rowKey,
+    Object.entries(hero?.spells || {}).map(([position, spell]) => [position, spell?.spell || spell?.id]),
+    hero?._towerDebuffAugments || {},
+  ]);
   if (!profileCache.has(cacheKey)) {
     profileCache.set(cacheKey, buildHeroProfile(hero, rowKey));
   }

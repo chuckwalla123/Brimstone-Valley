@@ -85,6 +85,8 @@ export function indexToRow(index, boardName = 'p1') {
   return Math.floor((tileNum - 1) / 3); // 0=front,1=middle,2=back
 }
 
+const ROW_NAMES = ['front', 'middle', 'back'];
+
 export function recomputeModifiers(tile) {
   if (!tile || !tile.hero) return;
   try { ensureHeroInstanceId(tile); } catch (e) {}
@@ -127,11 +129,14 @@ export function recomputeModifiers(tile) {
       const isReserve = tile && tile.boardName && String(tile.boardName).toLowerCase().includes('reserve');
       if (tile && tile.hero && tile.hero.fixedPositional) {
         // Determine starting row name and cache it on the hero object so it persists
-        if (!tile.hero._startingRow) {
+        if (typeof tile.hero._startingRow === 'number') {
+          tile.hero._startingRow = ROW_NAMES[tile.hero._startingRow];
+        }
+        if (tile.hero._startingRow == null) {
           if (isReserve) {
             tile.hero._startingRow = 'reserve';
           } else if (typeof tile.index === 'number' && tile.boardName) {
-            try { rowIdx = indexToRow(Number(tile.index), tile.boardName.startsWith('p1') ? 'p1' : (tile.boardName.startsWith('p2') ? 'p2' : 'p1')); } catch (e) { rowIdx = null; }
+            try { rowIdx = indexToRow(Number(tile.index), tile.boardName); } catch (e) { rowIdx = null; }
             tile.hero._startingRow = rowIdx === 0 ? 'front' : (rowIdx === 1 ? 'middle' : (rowIdx === 2 ? 'back' : null));
           } else {
             tile.hero._startingRow = null;
@@ -140,7 +145,7 @@ export function recomputeModifiers(tile) {
         rowName = tile.hero._startingRow;
       } else {
         if (typeof tile.index === 'number' && tile.boardName) {
-          try { rowIdx = indexToRow(Number(tile.index), tile.boardName.startsWith('p1') ? 'p1' : (tile.boardName.startsWith('p2') ? 'p2' : 'p1')); } catch (e) { rowIdx = null; }
+          try { rowIdx = indexToRow(Number(tile.index), tile.boardName); } catch (e) { rowIdx = null; }
         }
         rowName = rowIdx === 0 ? 'front' : (rowIdx === 1 ? 'middle' : (rowIdx === 2 ? 'back' : null));
       }
@@ -696,7 +701,7 @@ export async function processMove(gameState, action, io = null, options = {}) {
 
       if (hero.fixedPositional) {
         const side = player === 'player1' ? 'p1' : (player === 'player2' ? 'p2' : 'p3');
-        hero._startingRow = tileType === 'reserve' ? 'reserve' : indexToRow(tileIndex, side);
+        hero._startingRow = tileType === 'reserve' ? 'reserve' : ROW_NAMES[indexToRow(tileIndex, side)];
       }
 
       if (tileType === 'main') {

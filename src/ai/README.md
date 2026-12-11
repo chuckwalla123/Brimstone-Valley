@@ -132,6 +132,10 @@ use different accounting and cannot be appended to version 3 reports; generate
 a new report instead. Damage and healing by raised skeletons are credited to
 their summoner, and damage to summoned units is credited to the attacker.
 
+Older draft-based training games may reflect incorrect Elementalist positional
+bonuses. The existing model is not automatically retrained after the fix;
+collect fresh games and rebuild the model to replace affected training data.
+
 New random-roster games draw both teams from one shared pool, so a hero cannot
 appear on both sides. Appending preserves all existing records, including older
 games that may contain mirror picks. To append 500 legal random games to the
@@ -282,6 +286,25 @@ Player 1 using mirrored decisions, so the results are not side-balanced.
 Optional arguments: `--seed 20261107` sets the starting seed, `--max-rounds 60`
 sets the battle-round limit, and `--out results.json` saves a detailed JSON report.
 Games that reach the round limit without a winner are reported as unfinished.
+
+### Tower mini-boss spell simulations
+
+Run `npm run simulate:tower-bosses -- --games 10 --seed 42` to play seeded
+headless battles against each floor 5–30 mini-boss. `--games` is per boss;
+`--level 15` and `--boss boss_dragon_elder` optionally select a floor or boss.
+`--max-rounds 30` caps each battle, and `--out results.json` writes a JSON report
+without overwriting an existing file.
+
+Each game uses five randomly selected heroes with one random tower augment per
+previous level, rolled at that reward level and distributed within the
+then-current per-hero cap. Bosses use their configured fixed and level-weighted
+random augments. Both sides use EasyAI+ movement, with a random starting board;
+these are sampled AI-versus-AI scenarios, not a reconstruction of a player run.
+The report lists each team's augment rolls and, for every boss row, the rounds
+with casts available, rounds affordable based on current energy plus speed,
+rounds selected, and actual cast events. Affordability does not predict
+mid-round energy changes. Selection includes the randomly assigned opening row,
+and does not guarantee a cast.
 
 ### Medium vs. MediumAI2 benchmark
 
